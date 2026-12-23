@@ -2452,6 +2452,7 @@ namespace Server.MirObjects
                         if (!IsGM && !Settings.TestServer) return;
 
                         GMNeverDie = !GMNeverDie;
+                        RaisePets();
 
                         hintstring = GMNeverDie ? GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.InvincibleMode) : GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.NormalMode);
                         ReceiveChat(hintstring, ChatType.Hint);
@@ -3050,6 +3051,7 @@ namespace Server.MirObjects
                             monster.PetLevel = petlevel;
                             monster.Master = this;
                             monster.MaxPetLevel = 7;
+                            RaisePet(monster);
                             monster.Direction = Direction;
                             monster.ActionTime = Envir.Time + 1000;
                             monster.Spawn(CurrentMap, Front);
@@ -6294,7 +6296,7 @@ namespace Server.MirObjects
 
                     if (spawnAsPet)
                     {
-                        if (Pets.Count(t => !t.Dead && t.Race != ObjectType.Creature) >= Globals.MaxPets)
+                        if (Pets.Count(t => !t.Dead && t.Race != ObjectType.Creature) >= PetLimit(Globals.MaxPets))
                         {
                             ReceiveChat(GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.MaximumPetsReached), ChatType.Hint);
                             Enqueue(p);
@@ -6304,6 +6306,7 @@ namespace Server.MirObjects
                         monster.Master = this;
                         monster.PetLevel = 0;
                         monster.MaxPetLevel = 7;
+                        RaisePet(monster);
 
                         Pets.Add(monster);
                     }

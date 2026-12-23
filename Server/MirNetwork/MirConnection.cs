@@ -1598,7 +1598,8 @@ namespace Server.MirNetwork
             if (Stage != GameStage.Game) return;
 
             HumanObject actor = Player;
-            if (p.Key > 16 || p.OldKey > 16)
+            // 17 to 100 are a hero's; above that are the web client's letters and digits.
+            if (p.Key is > 16 and <= 100 || p.OldKey is > 16 and <= 100)
             {
                 if (!Player.HeroSpawned || Player.Hero.Dead) return;
                 actor = Player.Hero;

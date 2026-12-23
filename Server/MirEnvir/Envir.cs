@@ -3601,10 +3601,24 @@ namespace Server.MirEnvir
 
             MessageQueue.Enqueue(GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.RecipesLoaded), RecipeInfoList.Count));
 
+            // Reading the map files is independent work, so every core takes a share. The rest of
+            // each map's setup is ordered and stays below.
+            // Almost everything allocated here stays, so the collector's background mode only gets in
+            // the way: it made the start three times as long. It is back on once the maps are up,
+            // because in play it is what keeps the pauses short.
+            var latencyMode = System.Runtime.GCSettings.LatencyMode;
+            System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.Batch;
+            var readMaps = new Map[MapInfoList.Count];
+            Parallel.For(0, readMaps.Length, i =>
+            {
+                readMaps[i] = new Map(MapInfoList[i], false);
+                readMaps[i].ReadCells();
+            });
+
             for (var i = 0; i < MapInfoList.Count; i++)
             {
                 // Call CreateMap(), which adds the map to Envir.MapList
-                MapInfoList[i].CreateMap();
+                MapInfoList[i].CreateMap(readMaps[i]);
 
                 // Fetch the created map from Envir.MapList
                 Map map = MapList.FirstOrDefault(m => m.Info == MapInfoList[i]);
@@ -3638,6 +3652,7 @@ namespace Server.MirEnvir
                 }
             }
 
+            System.Runtime.GCSettings.LatencyMode = latencyMode;
             MessageQueue.Enqueue(GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.MapsLoaded), MapInfoList.Count));
 
             for (var i = 0; i < ItemInfoList.Count; i++)

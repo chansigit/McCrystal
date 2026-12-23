@@ -130,11 +130,13 @@ namespace Server.MirObjects
                 return !Dead && Envir.Time >= ActionTime && !InTrapRock && !CurrentPoison.HasFlag(PoisonType.Paralysis) && !CurrentPoison.HasFlag(PoisonType.LRParalysis) && !CurrentPoison.HasFlag(PoisonType.Frozen);
             }
         }
+        // Simulations keep the classic run-up, which trained policies and recorded hashes rely on.
+        private static bool InstantRun => Settings.InstantRun && !Settings.SimulationEnabled;
         public virtual bool CanRun
         {
             get
             {
-                return !Dead && Envir.Time >= ActionTime && (_stepCounter > 0 || FastRun) && (!Sneaking || ActiveSwiftFeet) && CurrentBagWeight <= Stats[Stat.BagWeight] && !CurrentPoison.HasFlag(PoisonType.Paralysis) && !CurrentPoison.HasFlag(PoisonType.LRParalysis) && !CurrentPoison.HasFlag(PoisonType.Frozen);
+                return !Dead && Envir.Time >= ActionTime && (_stepCounter > 0 || FastRun || InstantRun) && (!Sneaking || ActiveSwiftFeet) && CurrentBagWeight <= Stats[Stat.BagWeight] && !CurrentPoison.HasFlag(PoisonType.Paralysis) && !CurrentPoison.HasFlag(PoisonType.LRParalysis) && !CurrentPoison.HasFlag(PoisonType.Frozen);
             }
         }
         public virtual bool CanAttack
@@ -3467,7 +3469,7 @@ namespace Server.MirObjects
             }
             else if (targetID > 0)
             {
-                target = FindObject(targetID, 10);
+                target = FindObject(targetID, Math.Max(10, (int)magic.Info.Range));
             }
 
             if (target != null && target.Race != ObjectType.Monster && target.Race != ObjectType.Player && target.Race != ObjectType.Hero)
@@ -4008,17 +4010,51 @@ namespace Server.MirObjects
 
             if (result) LevelMagic(magic);
         }
+        /// <summary>How many pets may be kept: fifty under @SUPERMAN, otherwise the given number.</summary>
+        protected int PetLimit(int normal)
+        {
+            return GMNeverDie ? 50 : normal;
+        }
+
+        /// <summary>Under @SUPERMAN a pet starts at the highest level there is.</summary>
+        protected void RaisePet(MonsterObject pet)
+        {
+            if (!GMNeverDie) return;
+
+            pet.MaxPetLevel = 7;
+            pet.PetLevel = 7;
+        }
+
+        /// <summary>Raises pets already in the world, healing them and showing the new colour.</summary>
+        protected void RaisePets()
+        {
+            if (!GMNeverDie) return;
+
+            foreach (var pet in Pets)
+            {
+                if (pet.Dead || pet.Node == null || pet.Race == ObjectType.Creature) continue;
+                RaisePet(pet);
+                pet.RefreshAll();
+                pet.SetHP(pet.Stats[Stat.HP]);
+                pet.RefreshNameColour();
+            }
+        }
+
         private void ElectricShock(MonsterObject target, UserMagic magic)
         {
-            if (CurrentMap.Info.NoPets)
+            // @SUPERMAN: every roll, level and rule below is passed over, town guards included. Only
+            // the number of pets holds, and castle gates and walls, which are parts of the map.
+            bool certain = GMNeverDie;
+
+            if (!certain && CurrentMap.Info.NoPets)
             {
                 ReceiveChat("You cannot summon pets on this map.", ChatType.System);
                 return;
             }
             
-            if (target == null || !target.IsAttackTarget(this)) return;
+            if (target == null || target.Dead || (!certain && !target.IsAttackTarget(this))) return;
 
-            if (Envir.Random.Next(4 - magic.Level) > 0)
+            if (!certain && Envir.Random.Next(4 - magic.Level) > 0)
             {
                 if (Envir.Random.Next(2) == 0) LevelMagic(magic);
                 return;
@@ -4033,16 +4069,20 @@ namespace Server.MirObjects
                 return;
             }
 
-            if (Envir.Random.Next(2) > 0)
+            if (!certain && Envir.Random.Next(2) > 0)
             {
                 target.ShockTime = Envir.Time + (magic.Level * 5 + 10) * 1000;
                 target.Target = null;
                 return;
             }
 
-            if (target.Level > Level + 2 || !target.Info.CanTame) return;
+            if (certain ? target is Monsters.CastleGate or Monsters.Wall : target.Level > Level + 2 || !target.Info.CanTame)
+            {
+                if (certain) ReceiveChat($"{target.Name} cannot be tamed.", ChatType.System);
+                return;
+            }
 
-            if (target.Info.IsBoss)
+            if (!certain && target.Info.IsBoss)
             {
                 int limit = Settings.MaxBossTames;
                 if (limit <= 0) return;
@@ -4051,7 +4091,7 @@ namespace Server.MirObjects
                 if (currentBossTames >= limit) return;
             }
 
-            if (Envir.Random.Next(Level + 20 + magic.Level * 5) <= target.Level + 10)
+            if (!certain && Envir.Random.Next(Level + 20 + magic.Level * 5) <= target.Level + 10)
             {
                 if (Envir.Random.Next(5) > 0 && target.Master == null)
                 {
@@ -4061,15 +4101,19 @@ namespace Server.MirObjects
                 return;
             }
 
-            var petBonus = Globals.MaxPets - 3;
+            int petLimit = PetLimit(magic.Level + Globals.MaxPets - 3);
 
-            if (Pets.Count(t => !t.Dead && t.Race != ObjectType.Creature) >= magic.Level + petBonus) return;
+            if (Pets.Count(t => !t.Dead && t.Race != ObjectType.Creature) >= petLimit)
+            {
+                if (certain) ReceiveChat($"You already have {petLimit} pets.", ChatType.System);
+                return;
+            }
 
             int rate = (int)(target.Stats[Stat.HP] / 100);
             if (rate <= 2) rate = 2;
             else rate *= 2;
 
-            if (Envir.Random.Next(rate) != 0) return;
+            if (!certain && Envir.Random.Next(rate) != 0) return;
             //else if (Envir.Random.Next(20) == 0) target.Die();
 
             if (target.Master != null)
@@ -4085,6 +4129,7 @@ namespace Server.MirObjects
                 target.Respawn = null;
             }
 
+            if (target is Monsters.ZumaMonster zuma) zuma.Wake();
             target.Master = this;
             //target.HealthChanged = true;
             target.BroadcastHealthChange();
@@ -4094,6 +4139,7 @@ namespace Server.MirObjects
             target.ShockTime = 0;
             target.OperateTime = 0;
             target.MaxPetLevel = (byte)(1 + magic.Level * 2);
+            RaisePets();
 
             if (!Settings.PetSave)
             {
@@ -4233,7 +4279,8 @@ namespace Server.MirObjects
                     }   
                 }
 
-                if (Envir.Random.Next(2) + Level - 1 <= target.Level)
+                // @SUPERMAN: always kills, whatever the level.
+                if (!GMNeverDie && Envir.Random.Next(2) + Level - 1 <= target.Level)
                 {
                     target.Target = this;
                     return;
@@ -4241,7 +4288,7 @@ namespace Server.MirObjects
 
                 int dif = Level - target.Level + 15;
 
-                if (Envir.Random.Next(100) >= (magic.Level + 1 << 3) + dif)
+                if (!GMNeverDie && Envir.Random.Next(100) >= (magic.Level + 1 << 3) + dif)
                 {
                     target.Target = this;
                     return;
@@ -4416,7 +4463,7 @@ namespace Server.MirObjects
                 return;
             }
 
-            if (Pets.Count(x => x.Race == ObjectType.Monster) >= 2) return;
+            if (Pets.Count(x => x.Race == ObjectType.Monster) >= PetLimit(2)) return;
 
             UserItem item = GetAmulet(1);
             if (item == null) return;
@@ -4431,6 +4478,7 @@ namespace Server.MirObjects
             monster.PetLevel = magic.Level;
             monster.Master = this;
             monster.MaxPetLevel = (byte)(4 + magic.Level);
+            RaisePet(monster);
             monster.ActionTime = Envir.Time + 1000;
             monster.RefreshNameColour(false);
 
@@ -4465,7 +4513,7 @@ namespace Server.MirObjects
                 return;
             }
 
-            if (Pets.Count(x => x.Race == ObjectType.Monster) >= 2) return;
+            if (Pets.Count(x => x.Race == ObjectType.Monster) >= PetLimit(2)) return;
 
             UserItem item = GetAmulet(5);
             if (item == null) return;
@@ -4480,6 +4528,7 @@ namespace Server.MirObjects
             monster.PetLevel = magic.Level;
             monster.Master = this;
             monster.MaxPetLevel = (byte)(1 + magic.Level * 2);
+            RaisePet(monster);
             monster.Direction = Direction;
             monster.ActionTime = Envir.Time + 1000;
 
@@ -4716,7 +4765,7 @@ namespace Server.MirObjects
                 return;
             }
 
-            if (Pets.Count(x => x.Race == ObjectType.Monster) >= 2) return;
+            if (Pets.Count(x => x.Race == ObjectType.Monster) >= PetLimit(2)) return;
 
             UserItem item = GetAmulet(2);
             if (item == null) return;
@@ -4731,6 +4780,7 @@ namespace Server.MirObjects
             monster.PetLevel = magic.Level;
             monster.Master = this;
             monster.MaxPetLevel = (byte)(1 + magic.Level * 2);
+            RaisePet(monster);
             monster.Direction = Direction;
             monster.ActionTime = Envir.Time + 1000;
 
@@ -6034,7 +6084,7 @@ namespace Server.MirObjects
 
                 case Spell.ElectricShock:
                     monster = (MonsterObject)data[1];
-                    if (monster == null || !monster.IsAttackTarget(this) || monster.CurrentMap != CurrentMap || monster.Node == null) return;
+                    if (monster == null || (!GMNeverDie && !monster.IsAttackTarget(this)) || monster.CurrentMap != CurrentMap || monster.Node == null) return;
                     ElectricShock(monster, magic);
                     break;
 
@@ -6694,7 +6744,7 @@ namespace Server.MirObjects
                         return;
                     }
 
-                    if (Pets.Count(x => x.Race == ObjectType.Monster) >= 2) return;
+                    if (Pets.Count(x => x.Race == ObjectType.Monster) >= PetLimit(2)) return;
 
                     //left it in for future summon amulets
                     //UserItem item = GetAmulet(5);
@@ -6710,6 +6760,7 @@ namespace Server.MirObjects
                     monster.PetLevel = magic.Level;
                     monster.Master = this;
                     monster.MaxPetLevel = (byte)(1 + magic.Level * 2);
+                    RaisePet(monster);
                     monster.Direction = Direction;
                     monster.ActionTime = Envir.Time + 1000;
                     monster.Target = target;
@@ -6731,7 +6782,7 @@ namespace Server.MirObjects
                         duration = (int)data[1];
                         location = (Point)data[2];
 
-                        if (Pets.Where(x => x.Race == ObjectType.Monster).Count() >= magic.Level + 1) return;
+                        if (Pets.Where(x => x.Race == ObjectType.Monster).Count() >= PetLimit(magic.Level + 1)) return;
 
                         MonsterInfo mInfo = Envir.GetMonsterInfo(Settings.StoneName);
                         if (mInfo == null) return;
