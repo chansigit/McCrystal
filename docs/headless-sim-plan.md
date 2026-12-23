@@ -457,6 +457,9 @@ $DOTNET Server.Console.dll --pack ../../../Packs/mir-176/pack.yaml --state ../st
 
 ## 未解决和待确认
 
+- 2026-12-23 起 `mir-176` 包有三处变化会改变环境:`DropRate` 从 0.5 改为 1,补上了 `GuardList.txt` 里的 51 个卫士,
+  12 字节格式地图的门现在真的会关(`SimEnv` 在走进关着的门之前先发 `Opendoor`)。门的修复对所有包生效;
+  另两处要重新生成 `mir-176-bichon` 才会带上。旧基线数字是改动前测的,重新生成后要重测。
 - McCrystal 根目录没有 LICENSE 文件,README 徽章写 GPL v2;上游现在是服务端 GPL-3.0-only、客户端和 `Shared` MIT。公开前要对齐。
 - `Packs/mir-176` 里的数据库、地图、脚本源自原版传奇,公开发布有版权风险。
 - 单世界最高倍速、单世界内存占用:未测。

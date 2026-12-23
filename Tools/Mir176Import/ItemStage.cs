@@ -109,6 +109,24 @@ public static class ItemStage
         ["火炬"] = 74,   // the 50,000-durability tier; classic's Lantern
     };
 
+    /// <summary>
+    /// Which Data/CWeapon library a weapon is drawn with in the hand, by its bag icon.
+    ///
+    /// 1.76's Shape numbers its own Weapon.wil and Crystal's CWeapon is in another order, so
+    /// copying it put a sabre in the hand of whoever held 青铜斧 and a wooden sword in place
+    /// of 骨玉权杖. The two do share icon numbers, so each entry is the Shape the classic
+    /// pack's database gives the weapon with the same icon (WarMageStaff, icon 59, is 22).
+    /// Icon 65, 命运之刃, is on nothing there; 24 is the one broad blade no other weapon uses.
+    /// Armour needs no table: its shapes agree wherever the icons do.
+    /// </summary>
+    private static readonly Dictionary<int, short> HeldArt = new()
+    {
+        [30] = 0, [31] = 2, [32] = 4, [33] = 3, [34] = 8, [35] = 1, [36] = 2, [37] = 9, [38] = 18, [39] = 6,
+        [40] = 14, [41] = 16, [42] = 17, [43] = 0, [44] = 5, [45] = 15, [46] = 7, [47] = 11, [48] = 19, [49] = 10,
+        [50] = 42, [51] = 12, [52] = 23, [53] = 20, [54] = 13, [55] = 21, [56] = 31, [57] = 29, [58] = 30, [59] = 22,
+        [65] = 24, [66] = 25, [69] = 26, [70] = 27, [71] = 28,
+    };
+
     public static Result Convert(List<Item> source, List<Magic> magics)
     {
         var report = new StringBuilder();
@@ -150,6 +168,16 @@ public static class ItemStage
                 CanMine = item.Name == Pickaxe,
                 Stats = new Stats(),
             };
+
+            if (rule.Type == ItemType.Weapon)
+            {
+                if (HeldArt.TryGetValue(item.Looks, out var held)) info.Shape = held;
+                else
+                {
+                    notes.Add($"ERROR  {item.Name}: icon {item.Looks} has no held art");
+                    errors++;
+                }
+            }
 
             if (item.Need < 0 || item.Need >= Requirements.Length)
             {

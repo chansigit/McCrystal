@@ -165,6 +165,19 @@ eighty empty slots.
 family elsewhere in the table, so which monster was meant there is a guess rather than a
 typo that reads only one way.
 
+### Found by playing it
+
+- **Town guards** are in `GuardList.txt`, not `mongen.txt`, and the importer never read it. The
+  51 it lists are now respawns, facing the way the file says.
+- **Held weapons** were numbered by 1.76's `Shape`, which is not the order of Crystal's
+  `CWeapon`. `ItemStage.HeldArt` maps them by bag icon, checked against `classic`.
+- **Doors** never opened: the server read a 12-byte cell's door from byte 8 instead of 6.
+- **`DropRate`** was 0.5 in the pack's `Setup.ini`, which halved every chance in the drop
+  tables, certain ones included: half of all carcasses held nothing. It is 1 now.
+- **Start points**: `StartPoint.txt` includes every town, so a new character may start in
+  白日门. Left as it is until decided.
+- **Amulets** carry 1.76's Shape 5, and `GetAmulet` looks for 0, so spells that burn one fail.
+
 ### Maps nothing can reach
 
 332 of 386 maps are reachable from the towns players start in. The other 54 are

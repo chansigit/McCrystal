@@ -726,6 +726,20 @@ namespace Server.MirEnvir
                 return;
             }
 
+            // A closed door refuses the step. A browser asks for it when the player walks into it;
+            // asking just ahead of the step does the same, as packets are handled in order.
+            if (action >= ActWalk && action < ActAttack)
+            {
+                bool runs = action >= ActRun;
+                var heading = (MirDirection)(action - (runs ? ActRun : ActWalk));
+                for (int step = 1; step <= (runs ? 2 : 1); step++)
+                {
+                    var cell = Functions.PointMove(player.CurrentLocation, heading, step);
+                    if (player.CurrentMap.ValidPoint(cell) && !player.CurrentMap.CheckDoorOpen(cell))
+                        agent.Send(new C.Opendoor { DoorIndex = player.CurrentMap.DoorIndex[cell.X, cell.Y].index });
+                }
+            }
+
             if (action >= ActWalk && action < ActRun)
                 agent.Send(new C.Walk { Direction = (MirDirection)(action - ActWalk) });
             else if (action >= ActRun && action < ActAttack)

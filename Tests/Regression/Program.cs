@@ -27,6 +27,7 @@ var tests = new (string Name, Action Run)[]
     ("Script MOVE lines are read the way the NPC parser reads them", ScriptMoveReading),
     ("Classic map headers report dimensions and format", ClassicMapInspection),
     ("Titled classic maps use 12-byte cells", TitledClassicMapInspection),
+    ("A 12-byte cell gives up its door from byte 6", ClassicMapDoors),
     ("C# map headers enforce their version", CSharpMapInspection),
     ("Truncated map data is rejected", TruncatedMapInspection),
     ("Windows drop paths and nested inserts resolve on the host platform", DropPaths),
@@ -211,6 +212,31 @@ static void TitledClassicMapInspection()
     Check(result.IsValid);
     Check(result.Format == "OldSchool");
     Check(result.RequiredBytes == bytes.Length);
+}
+
+static void ClassicMapDoors()
+{
+    // Cell (1, 2) holds door 33 with the flag bit set, and cell (0, 1) an animated front tile.
+    var bytes = new byte[52 + 2 * 3 * 12];
+    BitConverter.GetBytes((short)2).CopyTo(bytes, 0);
+    BitConverter.GetBytes((short)3).CopyTo(bytes, 2);
+    int Cell(int x, int y) => 52 + (x * 3 + y) * 12;
+    bytes[Cell(1, 2) + 6] = 33 | 0x80;
+    bytes[Cell(1, 2) + 7] = 13;
+    bytes[Cell(0, 1) + 8] = 4;
+    bytes[Cell(1, 0) + 11] = 105;
+
+    var map = (Server.MirEnvir.Map)System.Runtime.CompilerServices.RuntimeHelpers
+        .GetUninitializedObject(typeof(Server.MirEnvir.Map));
+    map.Doors = new();
+    typeof(Server.MirEnvir.Map).GetMethod("LoadMapCellsv0",
+        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(map, new object[] { bytes });
+
+    Check(map.Doors.Count == 1 && map.DoorIndex[1, 2]?.index == 33);
+    Check(map.DoorIndex[0, 1] == null);
+    Check(map.Cells[1, 0].FishingAttribute == 5);
+    Check(!map.CheckDoorOpen(new System.Drawing.Point(1, 2)));
+    Check(map.CheckDoorOpen(new System.Drawing.Point(0, 1)));
 }
 
 static void CSharpMapInspection()

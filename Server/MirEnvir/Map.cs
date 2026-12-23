@@ -138,12 +138,14 @@ namespace Server.MirEnvir
 
                     if (Cells[x, y] == null) Cells[x, y] = new Cell { Attribute = CellAttribute.Walk };
 
-                    offSet += 4;
+                    offSet += 2;
 
+                    // Byte 6 of the cell, as in the client's MapReader. Reading byte 8, the
+                    // animation frame, left every real door unknown and unopenable.
                     if (fileBytes[offSet] > 0)
                         DoorIndex[x, y] = AddDoor(fileBytes[offSet], new Point(x, y));
 
-                    offSet += 3;
+                    offSet += 5;
 
                     byte light = fileBytes[offSet++];
 
