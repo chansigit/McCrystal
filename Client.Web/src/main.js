@@ -17,15 +17,19 @@ import {
   Users,
   Handshake,
   Search,
+  HeartHandshake,
 } from "lucide";
 import { World, directions, directionTo } from "./world.js";
 import { movementLength, beginMotion, resetMotion, MOVE_INTERVAL, blockedTurn } from "./movement.js";
 import { meleeTarget } from "./combat.js";
 import { addInventoryItem } from "./inventory.js";
 import { InventoryUI } from "./inventory-ui.js";
-import { Skills } from "./skills.js";
+import { Skills, slotForKey } from "./skills.js";
+import { uiScale } from "./ui-scale.js";
+import { makeDraggable } from "./drag.js";
 import { GameAudio } from "./audio.js";
-import { chatCommand } from "./chat.js";
+import { castSounds, swingSound } from "./spell-sounds.js";
+import { chatCommand, ChatHistory } from "./chat.js";
 import { NPCDialog } from "./npc.js";
 import { Shop } from "./shop.js";
 import { CraftPanel, CRAFT_PANEL } from "./craft.js";
@@ -34,6 +38,8 @@ import { InspectPanel } from "./inspect.js";
 import { NPCTrade } from "./npc-trade.js";
 import { PlayerTrade } from "./player-trade.js";
 import { GroupPanel } from "./group.js";
+import { RelationPanel } from "./relations.js";
+import { BuffBar } from "./buffs.js";
 import { RefinePanel } from "./refine.js";
 import { StorageUI } from "./storage.js";
 import { ReviveOverlay } from "./revive.js";
@@ -69,6 +75,7 @@ const icons = {
   Users,
   Handshake,
   Search,
+  HeartHandshake,
 };
 createIcons({ icons });
 const gameAudio = new GameAudio();
@@ -100,7 +107,8 @@ const unhandledPackets = new Set();
 // SoundList.Revive in the native client (Client/MirSounds/SoundList.cs).
 const REVIVE_SOUND = 20791;
 window.__unhandledPackets = unhandledPackets;
-const inventory = new InventoryUI(() => state.user, (index) => state.items.get(index), send);
+const inventory = new InventoryUI(() => state.user, (index) => state.items.get(index), send,
+  () => characterStats.current());
 const npc = new NPCDialog(send);
 const shop = new Shop(() => state.user, (index) => state.items.get(index), send);
 const craft = new CraftPanel(() => state.user, (index) => state.items.get(index),
@@ -115,6 +123,8 @@ const characterStats = new CharacterStats(() => state.user, () => state.items);
 // starting empty is starting correct.
 const playerTrade = new PlayerTrade(() => state.user, (index) => state.items.get(index), send);
 const group = new GroupPanel(() => state.user, send);
+const relations = new RelationPanel(() => state.user, send);
+const buffBar = new BuffBar(() => state.user);
 const refine = new RefinePanel(() => state.user, (index) => state.items.get(index), send);
 const storage = new StorageUI(() => state.user, (index) => state.items.get(index), send);
 // 查看装备. The server answers C.Inspect with the whole of someone's equipment, which is
@@ -134,7 +144,6 @@ const world = new World($("game"), (point, entity, running, forced, harvesting) 
     attack(directionTo(state.user.Location, point));
     return;
   }
-  if (!running && skills.aim(point, entity)) return;
   skills.cancel();
   cancelAttack();
   if (!running && point.X === state.user.Location.X && point.Y === state.user.Location.Y) {
@@ -169,8 +178,11 @@ const world = new World($("game"), (point, entity, running, forced, harvesting) 
   state.pickupTarget = false;
 });
 const skills = new Skills(() => state.user, send, world, () => {
-  cancelAttack(); state.path = []; world.runPointer = null;
-}, (delay) => { state.nextMove = performance.now() + delay; state.nextAttack = state.nextMove; });
+  // A button still held goes on walking or running once the cast is over.
+  const walk = world.walkPointer;
+  cancelAttack(); state.path = []; world.walkPointer = walk;
+}, (delay) => { state.nextMove = performance.now() + delay; state.nextAttack = state.nextMove; },
+  () => buffBar.superman());
 // 攻杀剑术, 刺杀剑术, 半月弯刀 and 烈火剑法. None of the four is a cast: they ride on the next
 // swing, which is why they were the only 1.76 skills with no way into this client at all.
 const swordArts = new SwordArts(() => state.user, send, world);
@@ -262,12 +274,37 @@ function connect() {
     }, state.retryDelay);
   };
 }
+// A mode the server keeps: the list shows what it last confirmed, and waits while a change is on its way.
+function modeSelect(select, command) {
+  let current = null, timer;
+  const request = (mode) => {
+    if (!state.inWorld || select.disabled || !(mode >= 0 && mode < select.options.length)) return;
+    select.value = String(current ?? 0);
+    if (!send(command, { Mode: mode })) return;
+    select.disabled = true;
+    timer = setTimeout(() => {
+      select.disabled = !state.inWorld;
+      addMessage(`${select.getAttribute("aria-label")}切换未确认，请重试`, 0);
+    }, 5000);
+  };
+  // The keys belong to the game again once a mode is picked.
+  select.onchange = () => { const mode = Number(select.value); select.blur(); request(mode); };
+  return {
+    receive(mode) {
+      if (!Number.isInteger(mode) || mode < 0 || mode >= select.options.length) return;
+      clearTimeout(timer);
+      current = mode; select.value = String(mode); select.disabled = false;
+    },
+    reset() { clearTimeout(timer); current = null; select.disabled = true; },
+    next() { if (current !== null) request((current + 1) % select.options.length); },
+  };
+}
+const attackMode = modeSelect($("attack-mode"), "ChangeAMode"), petMode = modeSelect($("pet-mode"), "ChangePMode");
 function leaveWorld() {
   gameAudio.clearEffects();
   gameAudio.setMusic(null);
-  clearTimeout(state.attackModeTimer);
-  state.attackMode = null;
-  $("attack-mode").disabled = true;
+  attackMode.reset();
+  petMode.reset();
   world.minimap.reset();
   npc.close();
   skills.reset();
@@ -277,6 +314,8 @@ function leaveWorld() {
   characterStats.reset();
   playerTrade.reset();
   group.reset();
+  relations.reset();
+  buffBar.reset();
   refine.reset();
   experience.reset();
   showCharacterTab("equipment");
@@ -314,6 +353,17 @@ function playActorSound(actor, event) {
   const sound = actorSound(actor, event);
   if (sound !== null && audible(actor, state.user)) gameAudio.play(sound);
 }
+function playCastSounds(caster, p) {
+  if (!caster?.Location) return;
+  const distance = p.Target ? Math.max(Math.abs(p.Target.X - caster.Location.X), Math.abs(p.Target.Y - caster.Location.Y)) : 0;
+  const epoch = gameAudio.epoch;
+  for (const { sound, delay } of castSounds(p.Spell, { gender: caster.Gender, cast: p.Cast, distance })) {
+    if (!delay) { gameAudio.play(sound); continue; }
+    // Fetched ahead, so it is ready on time; dropped if the map changes first.
+    if (gameAudio.context) gameAudio.load(sound);
+    setTimeout(() => { if (gameAudio.epoch === epoch) gameAudio.play(sound); }, delay);
+  }
+}
 function receive(type, p) {
   switch (type) {
     case "TeleportIn": gameAudio.play(10110); break;
@@ -350,12 +400,10 @@ function receive(type, p) {
       craft.receive(type, p);
       break;
     case "ChangeAMode":
-      if (Number.isInteger(p.Mode) && p.Mode >= 0 && p.Mode <= 5) {
-        state.attackMode = p.Mode;
-        clearTimeout(state.attackModeTimer);
-        $("attack-mode").value = String(p.Mode);
-        $("attack-mode").disabled = false;
-      }
+      attackMode.receive(p.Mode);
+      break;
+    case "ChangePMode":
+      petMode.receive(p.Mode);
       break;
     case "NPCRefine":
     case "NPCCheckRefine":
@@ -507,7 +555,7 @@ function receive(type, p) {
     case "MapInformation":
       gameAudio.clearEffects();
       gameAudio.setMusic(p.Music);
-      if (type === "MapChanged" && state.user) resetMotion(state.user, p.Location, p.Direction);
+      if (type === "MapChanged" && state.user) { resetMotion(state.user, p.Location, p.Direction); updateHud(); }
       world.minimap.setInfo(p);
       // 165 of this pack's maps declare themselves dark, and a map set to Normal follows
       // the server's own clock instead (GameScene.cs:10589).
@@ -562,7 +610,12 @@ function receive(type, p) {
       moveObject(state.user, p);
       if (state.pending && old.X === p.Location.X && old.Y === p.Location.Y) {
         if (state.pendingRun) {
-          state.runBlockedUntil = performance.now() + 2500;
+          // HumanObject.CanRun: nobody runs with more in the bag than they can carry.
+          const load = characterStats.summary();
+          if (load && load.current > load.capacity) skills.status("背包超重，跑不动");
+          // A server without InstantRun wants one walked step first; learn that and go on.
+          if (state.runFromStill && !state.needsRunUp) state.needsRunUp = true;
+          else state.runBlockedUntil = performance.now() + 2500;
           state.path = state.mapReady && state.destination ? world.path(state.destination) : [];
         } else state.path = [];
       } else if (old.X !== p.Location.X || old.Y !== p.Location.Y) {
@@ -698,8 +751,11 @@ function receive(type, p) {
       const o = world.entities.get(p.ObjectID);
       if (o) {
         o.Direction = p.Direction;
-        if (beginAttackAnimation(o, performance.now(), attackAction(o, p.Type)))
+        if (beginAttackAnimation(o, performance.now(), attackAction(o, p.Type))) {
           playActorSound(o, "attack");
+          const art = o.kind === "player" && audible(o, state.user) ? swingSound(p.Spell, o.Gender) : null;
+          if (art !== null) gameAudio.play(art);
+        }
       }
       break;
     }
@@ -858,12 +914,14 @@ function receive(type, p) {
     case "MagicCast":
     case "Magic":
       skills.receive(type, p);
-      if (type === "Magic" && p.Cast) gameAudio.play(20000 + p.Spell * 10 + 1);
+      if (type === "Magic") playCastSounds(state.user, p);
       break;
     case "ObjectMagic": {
       if (p.ObjectID === state.user?.ObjectID && !p.SelfBroadcast) break;
       const caster = p.ObjectID === state.user?.ObjectID ? state.user : world.entities.get(p.ObjectID);
       if (caster && p.Cast) { caster.castStartedAt = performance.now(); caster.castUntil = caster.castStartedAt + 600; }
+      // S.Magic already sounded the player's own.
+      if (caster && caster !== state.user && audible(caster, state.user)) playCastSounds(caster, p);
       if (p.Cast) { world.showCastSpell(p.Spell, caster); world.showSpell(p.Spell, p.TargetID, p.Target); }
       break;
     }
@@ -889,6 +947,18 @@ function receive(type, p) {
     case "AddBuff":
     case "RemoveBuff":
       characterStats.receive(type, p);
+      buffBar.receive(type, p);
+      break;
+    // A paused buff keeps its stats (UserObject.RefreshBuffs), so only the strip cares.
+    case "PauseBuff":
+      buffBar.receive(type, p);
+      break;
+    case "MentorUpdate":
+    case "MentorRequest":
+    case "LoverUpdate":
+    case "MarriageRequest":
+    case "DivorceRequest":
+      relations.receive(type, p);
       break;
     case "NewItemInfo":
       if (p.Info) {
@@ -1116,6 +1186,8 @@ function attack(direction = state.user?.Direction) {
   send("Attack", { Direction: d, Spell: spell });
   if (spell) swordArts.spent(spell);
   gameAudio.play(state.user.Weapon >= 0 ? 10052 : 10056);
+  const art = swingSound(spell, state.user.Gender);
+  if (art !== null) gameAudio.play(art);
   state.user.Direction = d;
   state.user.attackStartedAt = performance.now();
   state.user.attackAction = playerAttackAction(world.attackInput.shift, state.attackTarget != null);
@@ -1196,7 +1268,21 @@ $("open-skills").onclick = () => {
   skills.render();
 };
 $("close-skills").onclick = () => { $("skills-panel").hidden = true; };
-$("open-group").onclick = () => group.toggle();
+// The two panels share a place on screen, so opening one closes the other.
+$("open-group").onclick = () => { relations.close(); group.toggle(); };
+$("open-relations").onclick = () => { $("group-panel").hidden = true; relations.toggle(); };
+$("relation-close").onclick = () => relations.close();
+$("mentor-add").onclick = () => relations.addMentor($("mentor-name").value);
+$("mentor-name").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") { event.preventDefault(); relations.addMentor($("mentor-name").value); }
+});
+$("mentor-cancel").onclick = () => relations.cancelMentor();
+$("mentor-allow").onclick = () => relations.toggleMentor();
+$("marry").onclick = () => relations.propose();
+$("divorce").onclick = () => relations.divorce();
+$("marriage-allow").onclick = () => relations.toggleMarriage();
+$("relation-accept").onclick = () => relations.answer(true);
+$("relation-decline").onclick = () => relations.answer(false);
 $("group-close").onclick = () => { $("group-panel").hidden = true; };
 $("group-add").onclick = () => group.invite($("group-name").value);
 $("group-name").addEventListener("keydown", (event) => {
@@ -1239,17 +1325,6 @@ $("toggle-chat").onclick = () => {
   $("chat-panel").hidden = !$("chat-panel").hidden;
   if (!$("chat-panel").hidden) $("chat").focus();
 };
-function requestAttackMode(mode) {
-  if (!state.inWorld || $("attack-mode").disabled || !Number.isInteger(mode) || mode < 0 || mode > 5) return;
-  $("attack-mode").value = String(state.attackMode ?? 0);
-  if (!send("ChangeAMode", { Mode: mode })) return;
-  $("attack-mode").disabled = true;
-  state.attackModeTimer = setTimeout(() => {
-    $("attack-mode").disabled = !state.inWorld;
-    addMessage("攻击模式切换未确认，请重试", 0);
-  }, 5000);
-}
-$("attack-mode").onchange = (event) => requestAttackMode(Number(event.target.value));
 const nameToggle = $("name-toggle");
 nameToggle.setAttribute("aria-pressed", String(world.nameView));
 nameToggle.onclick = () => {
@@ -1257,13 +1332,18 @@ nameToggle.onclick = () => {
   localStorage.setItem("crystal-name-view", String(world.nameView));
   nameToggle.setAttribute("aria-pressed", String(world.nameView));
 };
+const chatHistory = new ChatHistory();
 $("chat-form").onsubmit = (e) => {
   e.preventDefault();
+  // Enter on an empty line goes back to the game, as it came from there.
+  if (!$("chat").value.trim()) { $("chat").value = ""; $("chat").blur(); return; }
   try {
     const command = chatCommand($("chat").value, state.inWorld && state.ready && state.socket?.readyState === WebSocket.OPEN);
     if (!command) return;
     if (!send("Chat", command)) throw new Error("连接已断开，消息未发送");
+    chatHistory.add($("chat").value);
     $("chat").value = "";
+    $("chat").blur(); // one line, then back to the game
     $("chat-status").textContent = "已提交";
   } catch (error) { $("chat-status").textContent = error.message; }
 };
@@ -1273,15 +1353,37 @@ $("chat").addEventListener("keydown", (e) => {
     if (!e.repeat) $("chat-form").requestSubmit();
   }
   if (e.key === "Escape") { e.preventDefault(); $("chat").blur(); }
+  // While an input method is composing, the arrows belong to its list of candidates.
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.isComposing && e.keyCode !== 229) {
+    e.preventDefault();
+    const line = chatHistory.move(e.key === "ArrowUp" ? -1 : 1, $("chat").value);
+    if (line !== null) { $("chat").value = line; $("chat").setSelectionRange(line.length, line.length); }
+  }
 });
+const uiSize = $("ui-size");
+uiSize.value = localStorage.getItem("crystal-ui-size") || "0";
+if (!uiSize.value) uiSize.value = "0";
+function applyUiScale() {
+  const ui = uiScale(innerWidth, innerHeight, Number(uiSize.value));
+  document.documentElement.style.setProperty("--ui", String(ui));
+  world.setUiScale(ui);
+}
+uiSize.onchange = () => { localStorage.setItem("crystal-ui-size", uiSize.value); uiSize.blur(); applyUiScale(); };
+window.addEventListener("resize", applyUiScale);
+applyUiScale();
+for (const id of ["skills-panel", "inventory", "equipment", "map-panel", "npc-panel", "trade-window", "refine-panel",
+  "group-panel", "relation-panel", "inspect-panel"]) makeDraggable($(id));
 const keys = new Set();
+// The skill key being held, by its physical key: letting go of Shift first changes e.key.
+let heldSkill = null;
 window.addEventListener("keydown", (e) => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) || !state.inWorld)
     return;
   const key = e.key.toLowerCase();
-  if (key === "h" && e.ctrlKey && !e.altKey && !e.metaKey) {
+  // Ctrl+H and Ctrl+A, as in the native client.
+  if ((key === "h" || key === "a") && e.ctrlKey && !e.altKey && !e.metaKey) {
     e.preventDefault();
-    if (!e.repeat && Number.isInteger(state.attackMode)) requestAttackMode((state.attackMode + 1) % 6);
+    if (!e.repeat) (key === "h" ? attackMode : petMode).next();
     return;
   }
   if (["shift", "alt"].includes(key) && !e.repeat) {
@@ -1292,10 +1394,11 @@ window.addEventListener("keydown", (e) => {
     state.path = []; state.destination = null; state.pickupTarget = false;
     world.attackInput.pointer = pointer; world.attackInput.held = held; world.attackInput.shift = shift; world.attackInput.alt = alt;
   }
-  // F1..F8 are keys 1..8 and Ctrl+F1..F8 are 9..16, matching AssignKeyPanel's two rows.
-  if (/^f[1-8]$/.test(key) && !e.metaKey && !e.altKey) {
+  const slot = slotForKey(e);
+  // A skill put on I, C, K, M or a digit takes that key over from the panel or the belt.
+  if (slot && (e.repeat ? heldSkill?.code === e.code : skills.hotkey(slot))) {
     e.preventDefault();
-    if (!e.repeat) skills.hotkey(Number(key.slice(1)) + (e.ctrlKey ? 8 : 0));
+    if (!e.repeat) heldSkill = { code: e.code, slot };
     return;
   }
   if (
@@ -1304,10 +1407,6 @@ window.addEventListener("keydown", (e) => {
       "arrowdown",
       "arrowleft",
       "arrowright",
-      "w",
-      "a",
-      "s",
-      "d",
       "shift",
       " ",
     ].includes(key)
@@ -1315,7 +1414,7 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     keys.add(key);
   }
-  if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) { cancelAttack(); skills.cancel(); }
+  if (["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) { cancelAttack(); skills.cancel(); }
   if (key === " ") queueAttack();
   if (key === "i") $("open-inventory").click();
   if (key === "c") $("open-equipment").click();
@@ -1333,17 +1432,20 @@ window.addEventListener("keydown", (e) => {
   if (key === "escape") {
     world.minimap.panel.hidden = true;
     npc.close();
-    skills.cancel(); $("skills-panel").hidden = true;
+    skills.cancel(); skills.unlock(); $("skills-panel").hidden = true;
     cancelAttack();
     world.runPointer = null;
     state.path = [];
     $("inventory").hidden = true;
     $("equipment").hidden = true;
+    relations.close();
     inventory.hideDetails();
   }
 });
 window.addEventListener("keyup", (e) => {
   keys.delete(e.key.toLowerCase());
+  // macOS sends no keyup for a letter released while Cmd is down.
+  if (e.code === heldSkill?.code || e.key === "Meta") heldSkill = null;
   if (e.key === "Shift") world.attackInput.shift = false;
   if (e.key === "Alt") world.attackInput.alt = false;
 });
@@ -1351,7 +1453,7 @@ window.addEventListener("focusin", (e) => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) {
     skills.cancel();
     cancelAttack();
-    keys.clear();
+    keys.clear(); heldSkill = null;
     state.path = [];
     world.runPointer = null;
   }
@@ -1359,7 +1461,7 @@ window.addEventListener("focusin", (e) => {
 window.addEventListener("blur", () => {
   skills.cancel();
   cancelAttack();
-  keys.clear();
+  keys.clear(); heldSkill = null;
   state.path = [];
 });
 setInterval(() => {
@@ -1378,11 +1480,11 @@ setInterval(() => {
   )
     return;
   let dx =
-      Number(keys.has("d") || keys.has("arrowright")) -
-      Number(keys.has("a") || keys.has("arrowleft")),
+      Number(keys.has("arrowright")) -
+      Number(keys.has("arrowleft")),
     dy =
-      Number(keys.has("s") || keys.has("arrowdown")) -
-      Number(keys.has("w") || keys.has("arrowup"));
+      Number(keys.has("arrowdown")) -
+      Number(keys.has("arrowup"));
   let target;
   let running = state.running;
   if (world.attackInput.harvestTarget) {
@@ -1397,6 +1499,7 @@ setInterval(() => {
     attack(directionTo(state.user.Location, point));
     return;
   }
+  if (heldSkill) skills.repeat(heldSkill.slot);
   if (skills.process()) return;
   if (state.attackTarget != null) {
     const enemy = world.entities.get(state.attackTarget);
@@ -1468,7 +1571,8 @@ setInterval(() => {
   // S.InTrapRock, so a client that keeps asking looks broken rather than trapped.
   if (state.trapped) { state.path = []; state.destination = null; return; }
   const now = performance.now();
-  const canRun = running && state.lastMovedAt > 0 && now - state.lastMovedAt < 1000 &&
+  const still = !(state.lastMovedAt > 0 && now - state.lastMovedAt < 700);
+  const canRun = running && !(still && state.needsRunUp) &&
     now >= (state.runBlockedUntil || 0) && state.user.HP >= 10;
   let steps = movementLength(state.user.Location, state.path, canRun,
     state.user.RidingMount || (state.user.Sprint && !state.user.Sneaking) ? 3 : 2);
@@ -1482,6 +1586,7 @@ setInterval(() => {
   state.path.splice(0, steps);
   if (dx || dy) state.path = [];
   state.pendingRun = steps > 1;
+  state.runFromStill = still;
   send(state.pendingRun ? "Run" : "Walk", { Direction: direction });
   state.pending = true;
   const moveToken = Symbol();

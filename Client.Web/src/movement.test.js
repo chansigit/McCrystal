@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { movementLength, motionPosition, beginMotion, resetMotion, canPath, MOVE_INTERVAL, worldScale, walkingPath, blockedTurn, singleDetourStep } from "./movement.js";
+import { directionTo, movementLength, motionPosition, beginMotion, resetMotion, canPath, MOVE_INTERVAL, worldScale, walkingPath, blockedTurn, singleDetourStep } from "./movement.js";
 import PF from "pathfinding";
 
 const from = { X: 10, Y: 10 };
@@ -105,4 +105,11 @@ test("a step takes exactly as long as the server allows", () => {
   assert.equal(motionPosition(walker, 1616).moving, false);
   beginMotion(walker, { X: 8, Y: 5 }, 2000);
   assert.equal(walker.running, true); // two cells in one step is a run
+});
+
+test("a distant click picks the nearest of eight headings", () => {
+  const at = (X, Y) => directionTo({ X: 0, Y: 0 }, { X, Y });
+  assert.deepEqual([at(0, -6), at(6, -7), at(8, 1), at(7, 8), at(1, 6), at(-7, 8), at(-8, -1), at(-7, -9)], [0, 1, 2, 3, 4, 5, 6, 7]);
+  // Within two cells it is the sign alone, so a neighbour is always reached.
+  assert.equal(at(2, 1), 3); assert.equal(at(-1, -1), 7); assert.equal(at(0, 1), 4); assert.equal(at(0, 0), -1);
 });

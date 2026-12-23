@@ -40,6 +40,13 @@ public static class MagicStage
 
     public sealed record Result(List<MagicInfo> Magics, string Report, int Errors);
 
+    /// <summary>How far a spell reaches, in cells, at the user's request.</summary>
+    /// <remarks>
+    /// Crystal's default is 9 and 1.76 records none. The web client shows 13 cells to either
+    /// side, so 13 reaches what is on screen; the server only tells a player about 16.
+    /// </remarks>
+    private const byte CastRange = 13;
+
     public static Result Convert(List<Magic> source)
     {
         var report = new StringBuilder();
@@ -101,6 +108,7 @@ public static class MagicStage
                 Icon = (byte)Math.Clamp(m.Id - 1, 0, 255),
                 BaseCost = (byte)Math.Clamp(m.Spell, 0, 255),
                 LevelCost = (byte)Math.Clamp(m.DefSpell, 0, 255),
+                Range = CastRange,
                 Level1 = (byte)Math.Clamp(m.NeedL1, 0, 255),
                 Level2 = (byte)Math.Clamp(m.NeedL2, 0, 255),
                 Level3 = (byte)Math.Clamp(m.NeedL3, 0, 255),

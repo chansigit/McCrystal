@@ -1,3 +1,4 @@
+import { attachTip } from "./item-tip.js";
 import { equipmentNames } from "./inventory.js";
 
 // Shared/Enums.cs MirClass and MirGender, in wire order.
@@ -53,6 +54,7 @@ export class InspectPanel {
       if (!info) label.className = "inspect-empty";
       cell.append(label);
       cell.title = `${equipmentNames[slot] || `第 ${slot + 1} 格`}：${info?.Name || "空"}`;
+      attachTip(cell, item, info);
       grid.append(cell);
     });
     document.getElementById("inspect-grid").replaceChildren(grid);

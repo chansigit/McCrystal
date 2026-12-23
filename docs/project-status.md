@@ -441,7 +441,7 @@ the fleeing ones are worth more when skinned. They look identical.
 ## Tests
 
 ```sh
-dotnet run --project Tests/Regression/Regression.csproj   # engine, 37 checks
+dotnet run --project Tests/Regression/Regression.csproj   # engine, 38 checks
 cd Client.Web && npm test                                 # 262 JS, then 191 gateway
 python3 Tools/Mir176Import/monster-audit.py               # sprite table consistency
 ```

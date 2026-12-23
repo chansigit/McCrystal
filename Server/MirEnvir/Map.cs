@@ -41,9 +41,20 @@ namespace Server.MirEnvir
         public List<ConquestObject> Conquest = new List<ConquestObject>();
         public ConquestObject tempConquest;
 
-        public Map(MapInfo info)
+        public Map(MapInfo info) : this(info, true) { }
+
+        /// <summary>
+        /// Maps read ahead of time pick their thread later, in CreateMap, so that a seeded run
+        /// draws its random numbers in the same order as before.
+        /// </summary>
+        public Map(MapInfo info, bool pickThread)
         {
             Info = info;
+            if (pickThread) PickThread();
+        }
+
+        public void PickThread()
+        {
             Thread = Envir.Random.Next(Settings.ThreadLimit);
         }
 
@@ -138,12 +149,14 @@ namespace Server.MirEnvir
 
                     if (Cells[x, y] == null) Cells[x, y] = new Cell { Attribute = CellAttribute.Walk };
 
-                    offSet += 4;
+                    offSet += 2;
 
+                    // Byte 6 of the cell, as in the client's MapReader. Reading byte 8, the
+                    // animation frame, left every real door unknown and unopenable.
                     if (fileBytes[offSet] > 0)
                         DoorIndex[x, y] = AddDoor(fileBytes[offSet], new Point(x, y));
 
-                    offSet += 3;
+                    offSet += 5;
 
                     byte light = fileBytes[offSet++];
 
@@ -430,7 +443,14 @@ namespace Server.MirEnvir
                 
         }
 
-        public bool Load()
+        private bool cellsRead;
+        private Exception readError;
+
+        /// <summary>
+        /// Reads the map file into cells. It touches nothing outside this map, so maps can be
+        /// read at the same time; Load then does the rest in order.
+        /// </summary>
+        public void ReadCells()
         {
             try
             {
@@ -470,17 +490,34 @@ namespace Server.MirEnvir
                     }
 
                     GetWalkableCells();
-                    
+                    cellsRead = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                readError = ex;
+            }
+        }
+
+        public bool Load()
+        {
+            try
+            {
+                if (!cellsRead && readError == null) ReadCells();
+                if (readError != null) MessageQueue.Enqueue(readError);
+
+                if (cellsRead)
+                {
+                    // Respawns of several monsters around one point share its list; nothing changes it.
+                    var spawnCells = new Dictionary<(Point, int), List<Point>>();
                     for (int i = 0; i < Info.Respawns.Count; i++)
                     {
                         MapRespawn info = new MapRespawn(Info.Respawns[i]);
                         if (info.Monster == null) continue;
                         info.Map = this;
-                        info.WalkableCells = WalkableCells.Where(x =>
-                        x.X <= info.Info.Location.X + info.Info.Spread &&
-                        x.X >= info.Info.Location.X - info.Info.Spread &&
-                        x.Y <= info.Info.Location.Y + info.Info.Spread &&
-                        x.Y >= info.Info.Location.Y - info.Info.Spread).ToList();
+                        var area = (info.Info.Location, (int)info.Info.Spread);
+                        if (!spawnCells.TryGetValue(area, out info.WalkableCells))
+                            spawnCells[area] = info.WalkableCells = WalkableCellsNear(area.Location, area.Item2);
 
                         Respawns.Add(info);
 
@@ -525,6 +562,19 @@ namespace Server.MirEnvir
                         if (Cells[x, y].Attribute == CellAttribute.Walk)
                             WalkableCells.Add(new Point(x, y));
             }
+        }
+
+        /// <summary>The walkable cells of a square, in the order WalkableCells lists them.</summary>
+        // Filtering the whole map for each of 3,490 respawns was most of the server's start.
+        private List<Point> WalkableCellsNear(Point centre, int spread)
+        {
+            var cells = new List<Point>();
+            int right = Math.Min(Width - 1, centre.X + spread), bottom = Math.Min(Height - 1, centre.Y + spread);
+            for (int x = Math.Max(0, centre.X - spread); x <= right; x++)
+                for (int y = Math.Max(0, centre.Y - spread); y <= bottom; y++)
+                    if (Cells[x, y].Attribute == CellAttribute.Walk)
+                        cells.Add(new Point(x, y));
+            return cells;
         }
 
         private void CreateSafeZone(SafeZoneInfo info)
@@ -854,6 +904,12 @@ namespace Server.MirEnvir
             return pointsWithinTheMap;
         }
 
+        /// <summary>How long a fire wall burns, in milliseconds; fifty times as long under @SUPERMAN.</summary>
+        public static long FireWallDuration(HumanObject caster, int value)
+        {
+            return (10 + value / 2) * 1000L * (caster.GMNeverDie ? 50 : 1);
+        }
+
         private void CompleteMagic(IList<object> data)
         {
             bool train = false;
@@ -1131,7 +1187,7 @@ namespace Server.MirEnvir
                             {
                                 Spell = Spell.FireWall,
                                 Value = value,
-                                ExpireTime = Envir.Time + (10 + value / 2) * 1000,
+                                ExpireTime = Envir.Time + FireWallDuration(player, value),
                                 TickSpeed = 2000,
                                 Caster = player,
                                 CurrentLocation = location,
@@ -1170,7 +1226,7 @@ namespace Server.MirEnvir
                         {
                             Spell = Spell.FireWall,
                             Value = value,
-                            ExpireTime = Envir.Time + (10 + value / 2) * 1000,
+                            ExpireTime = Envir.Time + FireWallDuration(player, value),
                             TickSpeed = 2000,
                             Caster = player,
                             CurrentLocation = location,
@@ -2483,7 +2539,12 @@ namespace Server.MirEnvir
             get { return Attribute == CellAttribute.Walk; }
         }
 
-        public List<MapObject> Objects = new List<MapObject>();
+        // Most cells never hold anything, and a pack has millions of them: a list for each was over
+        // half of the server's memory and most of its start. Only Add makes one; until then a cell
+        // shows the shared empty list, which nothing may write to.
+        private static readonly List<MapObject> Empty = new List<MapObject>(0);
+        private List<MapObject> objects;
+        public List<MapObject> Objects { get { return objects ?? Empty; } }
         public CellAttribute Attribute;
         public sbyte FishingAttribute = -1;
 
@@ -2501,7 +2562,7 @@ namespace Server.MirEnvir
                 return;
             }
 
-            Objects.Add(mapObject);
+            (objects ??= new List<MapObject>()).Add(mapObject);
         }
         public void Remove(MapObject mapObject)
         {

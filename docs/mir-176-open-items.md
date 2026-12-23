@@ -52,45 +52,37 @@ sends was arriving as an empty object, which is where 红名 and 灰名 live.
 `docs/mir-176-client-gap-audit.md` has the method, the full findings and what is correctly
 absent.
 
+**Buff icons, 师徒 and 结婚** (2026-12-22). `src/buffs.js` is native's `BuffDialog`: newest
+first, time left, pausing, and a blink in the last five seconds. `src/relations.js` is
+`MentorDialog` and `RelationshipDialog` in one panel. Binding a newly learned spell was also
+listed as missing here, but the skill list already had it (`Skills.assignKey`).
+
+The same work found that on a desktop-width window the party, trade and inspect buttons had no
+position in the native-skinned HUD and lay transparent on top of each other at its left edge.
+
 ## Still to build, and 1.76 needs it
 
 Ordered by what blocks play.
 
-### Buff and debuff icons
+### The NPC side of 师徒 and 结婚
 
-`AddBuff` / `RemoveBuff` already reach `characterStats`, so the *numbers* on the stat
-panel are right, but there is no icon strip in the HUD (native's `BuffDialog.cs:79`).
-A player can only infer what is on them from the stat values. Poison dots and in-world
-auras are done; this is the strip.
+The browser now has both systems as a panel (`src/relations.js`, checked end to end against a
+real server on 2026-12-22), but the 1.76 NPCs that should lead into them still do nothing:
 
-### Binding a newly learned spell
+- `9helper-0` 拜师 and `9marryman` 求婚 both use the `@@guildwar` input page, which reaches
+  nothing. The panel does the same job without them.
+- **`9marryman` 离婚 takes the 金条 and does not divorce anyone.** Its `@yes` page ends at
+  `TAKEITEM`; Crystal has a `FORCEDIVORCE` action that the import could emit there.
+- Crystal's rules are not the ones the dialogue describes: a 10-level gap and the same class
+  instead of 18/28, no automatic graduation at 28, no 声望, and no 求婚戒指 needed.
 
-F1-F8 fire whatever the character already had bound (`src/skills.js:117`). There is no
-assign panel, so a browser-only player can never bind a spell they learn after
-creation. `C.MagicKey` is already whitelisted; only the UI is missing.
+### 神水 is a lottery ticket
 
-### 师徒 (mentorship)
-
-**1.76 has this, and an earlier note in this project wrongly filed it as post-1.76.**
-`9helper-0` -- placed on Bichon Province -- carries the whole menu: a player under 18
-may take a master over 28, the master earns 声望 as the student levels, 声望 buys a
-荣誉勋章 in Bichon, and the student graduates automatically at 28. Crystal has the
-subsystem (`Info.Mentor`, `Settings.MentorLevelGap`, `MentorBreak()`, and
-`PlayerObject.LevelUp` already checks the gap), so this is a client-side gap, not an
-engine one.
-
-One oddity in the source worth knowing before implementing: the 拜师 button is
-`<拜师/@@guildwar>`, the same `@@` input page the King uses to ask for a guild name.
-`@@guildwar` is the only `@@` page any placed 1.76 script uses -- twice, both here. It
-may be 1.76 reusing the engine's name-input page, or its own copy-paste bug; that has
-not been settled.
-
-### 结婚 / 离婚 (marriage)
-
-Also 1.76, also previously misfiled. `9marryman` (月老) stands on `M101` 姻缘神殿 with
-求婚 / 取消求婚 / 离婚 / 询问结婚时间, and there is a 求婚戒指 to hand out. `9marry-0120`
-is an unplaced second copy that gates 求婚 on level 22 and a 金条. Crystal has the
-marriage packets and the ring slot.
+攻击神水, 魔力神水, 极速神水 and their siblings are `StdMode 3 / Shape 12` in 1.76. The import
+copies both numbers, and Crystal's scroll 12 is `LotteryTicket`, so drinking one does not give
+the buff. Crystal's own equivalent is a Potion with Shape 3. Found by reading the code, not by
+drinking one. Changing it changes what characters can do, so the simulation baselines would
+need running again.
 
 ### 行会 and 沙巴克 (deprioritised by the user, not cancelled)
 
@@ -172,6 +164,22 @@ eighty empty slots.
 `楔蛾0` (2 lines) and `剧毒蜘蛛0` (1) are left alone. The `0` suffix is a real variant
 family elsewhere in the table, so which monster was meant there is a guess rather than a
 typo that reads only one way.
+
+### Found by playing it
+
+- **Town guards** are in `GuardList.txt`, not `mongen.txt`, and the importer never read it. The
+  51 it lists are now respawns, facing the way the file says.
+- **Held weapons** were numbered by 1.76's `Shape`, which is not the order of Crystal's
+  `CWeapon`. `ItemStage.HeldArt` maps them by bag icon, checked against `classic`.
+- **Doors** never opened: the server read a 12-byte cell's door from byte 8 instead of 6.
+- **`DropRate`** was 0.5 in the pack's `Setup.ini`, which halved every chance in the drop
+  tables, certain ones included: half of all carcasses held nothing. It is 1 now.
+- **Casting range** is 13 cells for every spell instead of Crystal's 9, at the user's request.
+- **Settings edited while the server ran** were written over on shutdown, which is how `DropRate`
+  went back to 0.5 once. `Server.Console` now leaves an edited `Setup.ini` alone.
+- **Start points**: `StartPoint.txt` includes every town, so a new character may start in
+  白日门. Left as it is until decided.
+- **Amulets** carry 1.76's Shape 5, and `GetAmulet` looks for 0, so spells that burn one fail.
 
 ### Maps nothing can reach
 

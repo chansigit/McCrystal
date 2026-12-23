@@ -11,7 +11,7 @@ namespace Server.MirObjects.Monsters
 
         protected override bool CanMove
         {
-            get { return Route.Count > 0 && !Dead && Envir.Time > MoveTime && Envir.Time > ActionTime && Envir.Time > ShockTime; }
+            get { return (Route.Count > 0 || Master != null) && !Dead && Envir.Time > MoveTime && Envir.Time > ActionTime && Envir.Time > ShockTime; }
         }
 
         protected internal TownArcher(MonsterInfo info) : base(info) { }
@@ -78,6 +78,9 @@ namespace Server.MirObjects.Monsters
 
         protected override void FindTarget()
         {
+            // A tamed archer fights for its master instead of watching for murderers.
+            if (Master != null) { base.FindTarget(); return; }
+
             for (int d = 0; d <= Info.ViewRange; d++)
             {
                 for (int y = CurrentLocation.Y - d; y <= CurrentLocation.Y + d; y++)

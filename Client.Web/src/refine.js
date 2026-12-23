@@ -1,3 +1,4 @@
+import { attachTip } from "./item-tip.js";
 import { applyGridMove, firstEmptySlot } from "./grid-transfer.js";
 
 const $ = (id) => document.getElementById(id);
@@ -160,6 +161,8 @@ export class RefinePanel {
       if (info) image.src = `/assets/frame?library=Items&index=${info.Image}`;
       button.append(image);
       button.title = `${info?.Name || "加载中…"}${item.Count > 1 ? ` × ${item.Count}` : ""}`;
+      // A disabled button gets no pointer events and keeps the plain title.
+      if (!button.disabled) attachTip(button, item, info);
       if (item.Count > 1) {
         const count = document.createElement("small");
         count.textContent = item.Count;

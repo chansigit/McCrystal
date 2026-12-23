@@ -3361,7 +3361,7 @@ public static class GameLanguage
                 nameof(ClientTextKeys.ElectricShockSkillDescription),
                 "Electric Shock\n\nInstant Casting\nMana Cost {2}\n\nStrong shock wave hits the mob and the\nmob will not be able to move or the mob\nwill get confused and fight for you.\n\nCurrent Skill Level {0}\nNext Level {1}"
             },
-            { nameof(ClientTextKeys.TeleportSkillDescription), "Teleport\n\nInstant Casting\nMana Cost {2}\n\nTeleport to a random spot.\n\nCurrent Skill Level {0}\nNext Level {1}" },
+            { nameof(ClientTextKeys.TeleportSkillDescription), "Teleport\n\nInstant Casting\nMana Cost {2}\n\nJump 3, 5, 7 or 9 cells ahead by skill level.\nPasses over creatures, not through walls.\n\nCurrent Skill Level {0}\nNext Level {1}" },
             {
                 nameof(ClientTextKeys.FireWallSkillDescription),
                 "Fire Wall\n\nInstant Casting\nMana Cost {2}\n\nThis skill will build a fire wall at a designated\nspot to attack the monster passing the area.\n\nCurrent Skill Level {0}\nNext Level {1}"

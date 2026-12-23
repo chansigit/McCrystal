@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { castError, manaCost, skillModes, keyName } from "./skills.js";
+import { castAim, castDirection, isAttack, castError, manaCost, skillModes, keyName, slotForKey, ALL_KEYS } from "./skills.js";
 
 const fireball = { Spell: 31, BaseCost: 5, LevelCost: 2, Level: 3, Range: 8 };
 const user = () => ({ ObjectID: 1, MP: 100, Location: { X: 10, Y: 10 }, Magics: [fireball] });
@@ -38,12 +38,65 @@ test("healing targets self and ground spells accept empty cells", () => {
   assert.match(castError(u, wall, null, null, 1000), /位置/);
 });
 
-test("hotkey names follow AssignKeyPanel's two rows", () => {
+test("each skill slot is named after its letter, the second row with Shift", () => {
   assert.equal(keyName(0), ""); // 0 is how the server records "no key"
-  assert.equal(keyName(1), "F1");
-  assert.equal(keyName(8), "F8");
-  assert.equal(keyName(9), "Ctrl+F1"); // the second row starts at 9
-  assert.equal(keyName(16), "Ctrl+F8");
+  assert.equal(keyName(1), "Q");
+  assert.equal(keyName(8), "X");
+  assert.equal(keyName(9), "⇧Q"); // the second row starts at 9
+  assert.equal(keyName(16), "⇧X");
   assert.equal(keyName(17), ""); // 17 and up belong to a hero this client never spawns
   assert.equal(keyName(undefined), "");
+});
+test("a slot answers to its letter and to its function key", () => {
+  assert.equal(slotForKey({ code: "KeyQ", key: "q" }), 1);
+  assert.equal(slotForKey({ code: "KeyQ", key: "Process" }), 1); // a Chinese input method is on
+  assert.equal(slotForKey({ code: "KeyX", key: "X", shiftKey: true }), 16);
+  assert.equal(slotForKey({ code: "F3", key: "F3" }), 3);
+  assert.equal(slotForKey({ code: "F3", key: "F3", ctrlKey: true }), 11);
+  for (const key of ["KeyR", "KeyT", "KeyZ"]) {
+    assert.equal(slotForKey({ code: key, metaKey: true }), 0); // Command+R still reloads
+    assert.equal(slotForKey({ code: key, ctrlKey: true }), 0);
+  }
+  // Every letter and digit, with and without Shift, is a key of its own that says its name.
+  const seen = new Set();
+  for (const c of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") for (const shiftKey of [false, true]) {
+    const slot = slotForKey({ code: (/\d/.test(c) ? "Digit" : "Key") + c, shiftKey });
+    assert.equal(keyName(slot), (shiftKey ? "⇧" : "") + c);
+    seen.add(slot);
+  }
+  assert.equal(seen.size, 72);
+  assert.deepEqual([...seen].sort((a, b) => a - b), ALL_KEYS);
+  assert.equal(slotForKey({ code: "Numpad1" }), slotForKey({ code: "Digit1" }));
+  assert.equal(slotForKey({ code: "Enter" }), 0);
+});
+
+test("a skill key aims at what the pointer is on", () => {
+  const user = { ObjectID: 1, Location: { X: 5, Y: 5 } }, wolf = { ObjectID: 2, kind: "monster", Location: { X: 8, Y: 5 } };
+  const cell = { X: 9, Y: 9 };
+  assert.deepEqual(castAim(36, user, wolf, cell, null), { target: wolf, point: wolf.Location });
+  assert.equal(castAim(36, user, null, cell, null), null);
+  assert.equal(castAim(36, user, null, cell, wolf).target, wolf);
+  assert.equal(castAim(36, user, null, cell, { ...wolf, Dead: true }), null);
+  assert.deepEqual(castAim(39, user, null, cell, null), { target: null, point: cell });
+  // Locked: area attacks follow it, a blink does not, and pointing at another monster wins.
+  assert.equal(castAim(39, user, null, cell, wolf).target, wolf);
+  assert.deepEqual(castAim(37, user, null, cell, wolf), { target: null, point: cell });
+  const deer = { ObjectID: 3, kind: "monster", Location: { X: 1, Y: 1 } };
+  assert.equal(castAim(36, user, deer, cell, wolf).target, deer);
+  assert.equal(castAim(36, user, { ObjectID: 4, kind: "player", Location: cell }, cell, wolf).target, wolf);
+  assert.ok(isAttack(46) && !isAttack(37) && !isAttack(61));
+  assert.equal(castAim(61, user, null, cell, wolf).target, user);
+  assert.equal(castAim(43, user, wolf, cell, null).target, user);
+});
+
+test("a teleport goes the nearest way on screen, where other spells take any slant as a diagonal", () => {
+  const from = { X: 10, Y: 10 };
+  assert.equal(castDirection(37, from, { X: 20, Y: 11 }), 2);
+  assert.equal(castDirection(31, from, { X: 20, Y: 11 }), 3);
+  assert.equal(castDirection(37, from, { X: 16, Y: 18 }), 3);
+  assert.equal(castDirection(37, from, { X: 9, Y: 2 }), 0);
+  assert.equal(castDirection(37, from, from), -1);
+});
+test("a teleport is aimed at the ground, not at the monster under the pointer", () => {
+  assert.deepEqual(castAim(37, user(), monster(), { X: 5, Y: 6 }, monster()), { target: null, point: { X: 5, Y: 6 } });
 });

@@ -1,6 +1,8 @@
 import { createIcons, Shirt, PackageOpen, FlaskConical, Trash2, Split } from "lucide";
-import { BELT_SIZE, equipmentNames, usableTypes, equipSlot, canEquipAt, emptyBagSlot, applyInventoryPacket, placeItem, clampCount } from "./inventory.js";
+import { BELT_SIZE, equipmentNames, usableTypes, equipSlot, canEquipAt, emptyBagSlot, applyInventoryPacket, equipRefusal, placeItem, clampCount } from "./inventory.js";
 import { equippedWeapon } from "./appearance.js";
+import { itemGainSound } from "./item-sounds.js";
+import { attachTip, itemLines } from "./item-tip.js";
 
 const $ = (id) => document.getElementById(id);
 // A command is settled by the packet the server answers it with; only a split is
@@ -15,7 +17,8 @@ const failures = {
   SplitItem: "无法拆分：数量超出堆叠或背包已满",
 };
 export class InventoryUI {
-  constructor(getUser, getInfo, send) {
+  constructor(getUser, getInfo, send, getStats = () => ({})) {
+    this.getStats = getStats;
     this.getUser = getUser; this.getInfo = getInfo; this.send = send;
     this.reset();
     $("item-action").onclick = () => this.selected && this.activate(this.selected);
@@ -53,9 +56,10 @@ export class InventoryUI {
     if (this.pending && acks[this.pending.type] === type &&
         (type === "MoveItem" ? this.pending.data.From === data.From && this.pending.data.To === data.To
           : this.pending.data.UniqueID === data.UniqueID)) {
-      const attempted = this.pending.type;
+      const attempted = this.pending.type, sent = this.pending.data;
       clearTimeout(this.timer); this.pending = null;
-      $("inventory-status").textContent = data.Success ? "" : failures[attempted] || "服务器未允许此操作";
+      $("inventory-status").textContent = data.Success ? ""
+        : (attempted === "EquipItem" && this.whyNot(sent)) || failures[attempted] || "服务器未允许此操作";
     }
     try {
       if (type === "SplitItem") {
@@ -67,6 +71,10 @@ export class InventoryUI {
       this.updateAppearance(this.getUser()); this.renderDetails(this.getUser());
     }
     else this.render();
+  }
+  whyNot({ UniqueID, To }) {
+    const user = this.getUser(), item = user.Inventory.find((i) => i?.UniqueID === UniqueID);
+    return item ? equipRefusal(this.getInfo(item.ItemIndex), To, user, this.getStats(), this.getInfo) : "";
   }
   activate(ref) {
     const item = this.item(ref);
@@ -144,6 +152,9 @@ export class InventoryUI {
     button.draggable = !!item && this.available();
     button.setAttribute("aria-label", `${label}${item ? `：${info?.Name || "未知物品"}，${item.Count} 个` : "：空"}`);
     button.title = button.getAttribute("aria-label");
+    attachTip(button, item, info);
+    // The belt uses what it holds, and using it makes the sound.
+    button.dataset.sound = info && !quick ? itemGainSound(info) : "";
     if (this.selected?.grid === ref.grid && this.selected?.index === ref.index) button.classList.add("selected");
     if (info) {
       const img = document.createElement("img");
@@ -209,19 +220,7 @@ export class InventoryUI {
     const item = this.selected && this.item(this.selected), info = item && this.getInfo(item.ItemIndex);
     $("item-details").hidden = !item;
     $("item-name").textContent = info?.Name || "未知物品";
-    const details = [];
-    if (item) {
-      details.push(`数量 ${item.Count}`);
-      if (item.MaxDura) details.push(`持久 ${(item.CurrentDura / 1000).toFixed(1)}/${(item.MaxDura / 1000).toFixed(1)}`);
-      if (info?.Weight) details.push(`重量 ${info.Weight}`);
-      if (info?.RequiredAmount) details.push(`需求 ${info.RequiredAmount}`);
-      const names = { MinDC: "攻击下限", MaxDC: "攻击上限", MinMC: "魔法下限", MaxMC: "魔法上限", MinSC: "道术下限", MaxSC: "道术上限", MinAC: "防御下限", MaxAC: "防御上限", MinMAC: "魔御下限", MaxMAC: "魔御上限", HP: "生命", MP: "魔法", Accuracy: "准确", Agility: "敏捷", AttackSpeed: "攻速" };
-      for (const [stat, label] of Object.entries(names)) {
-        const value = (info?.Stats?.[stat] || 0) + (item.AddedStats?.[stat] || 0);
-        if (value) details.push(`${label} ${value}`);
-      }
-    }
-    $("item-stats").textContent = details.join(" · ");
+    $("item-stats").textContent = itemLines(item, info).join(" · ");
     const removing = this.selected?.grid === "equipment", equipping = equipSlot(info, user.Equipment) >= 0;
     const action = $("item-action");
     action.hidden = !item || (!removing && !equipping && !usableTypes.has(info?.Type));

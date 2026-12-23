@@ -8,7 +8,11 @@ export class GameAudio {
     window.addEventListener("keydown", unlock, { capture: true });
     document.addEventListener("click", (event) => {
       const button = event.target.closest?.("button");
-      if (button && !button.disabled) this.play(10104);
+      if (!button || button.disabled) return;
+      // An item slot names its item's sound, or none; the second click of a double says nothing.
+      const own = button.dataset?.sound;
+      if (own === undefined) this.play(10104);
+      else if (own && event.detail < 2) this.play(Number(own));
     }, { capture: true });
     document.getElementById("sound-toggle").onclick = () => {
       this.muted = !this.muted; this.update();
@@ -24,7 +28,8 @@ export class GameAudio {
       this.gain = this.context.createGain(); this.gain.connect(this.context.destination); this.update();
       for (const id of [10001, 10002, 10003, 10004]) this.load(id);
     }
-    if (this.context.state === "suspended") this.context.resume().then(() => this.update()).catch(() => {});
+    // "suspended" before the first gesture, "interrupted" after a sleep or a change of headphones.
+    if (this.context.state !== "running") this.context.resume().then(() => this.update()).catch(() => {});
     this.startMusic();
   }
   setMusic(id) {
@@ -59,17 +64,26 @@ export class GameAudio {
       this.buffers.set(id, fetch(`/assets/sound?id=${id}`).then((response) => {
         if (!response.ok) throw new Error("Missing sound");
         return response.arrayBuffer();
-      }).then((data) => this.context.decodeAudioData(data)).catch(() => null));
+      }).then((data) => this.context.decodeAudioData(data)).catch(() => {
+        // Not remembered: a server that was restarting would leave the sound silent for good.
+        this.buffers.delete(id);
+        return null;
+      }));
       if (this.buffers.size > 64) this.buffers.delete(this.buffers.keys().next().value);
     }
     return this.buffers.get(id);
   }
   async play(id, maxDelay = 700) {
-    if (this.muted || !this.volume || this.context?.state !== "running" || this.active.size >= 12) return;
+    if (this.muted || !this.volume || this.context?.state !== "running") return;
     const requested = performance.now();
     const epoch = this.epoch;
     const buffer = await this.load(id);
-    if (!buffer || epoch !== this.epoch || this.muted || this.context.state !== "running" || this.active.size >= 12 || performance.now() - requested > maxDelay) return;
+    if (!buffer || epoch !== this.epoch || this.muted || this.context.state !== "running" || performance.now() - requested > maxDelay) return;
+    // In a crowd the oldest sound gives way, so the player's own is never the one left out.
+    if (this.active.size >= 12) {
+      const oldest = this.active.values().next().value;
+      this.active.delete(oldest); oldest.stop();
+    }
     const source = this.context.createBufferSource(); source.buffer = buffer; source.connect(this.gain);
     this.active.add(source); source.onended = () => { this.active.delete(source); source.disconnect(); };
     source.start();

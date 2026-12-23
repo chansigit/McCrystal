@@ -192,7 +192,7 @@ public static class GameSession
             "Magic" => typeof(C.Magic),
             "CallNPC" => typeof(C.CallNPC),
             "NPCConfirmInput" => typeof(C.NPCConfirmInput),
-            "BuyItem" => typeof(C.BuyItem), "ChangeAMode" => typeof(C.ChangeAMode),
+            "BuyItem" => typeof(C.BuyItem), "ChangeAMode" => typeof(C.ChangeAMode), "ChangePMode" => typeof(C.ChangePMode),
             "SellItem" => typeof(C.SellItem), "RepairItem" => typeof(C.RepairItem),
             "SRepairItem" => typeof(C.SRepairItem),
             "RequestMapInfo" => typeof(C.RequestMapInfo),
@@ -211,6 +211,13 @@ public static class GameSession
             // Parties.
             "AddMember" => typeof(C.AddMember), "DelMember" => typeof(C.DelMember),
             "GroupInvite" => typeof(C.GroupInvite), "SwitchGroup" => typeof(C.SwitchGroup),
+            // 师徒 and 结婚. Only AddMentor names anybody; a proposal goes to whoever the player
+            // is facing, and the rest are bare switches and answers.
+            "AddMentor" => typeof(C.AddMentor), "MentorReply" => typeof(C.MentorReply),
+            "AllowMentor" => typeof(C.AllowMentor), "CancelMentor" => typeof(C.CancelMentor),
+            "MarriageRequest" => typeof(C.MarriageRequest), "MarriageReply" => typeof(C.MarriageReply),
+            "DivorceRequest" => typeof(C.DivorceRequest), "DivorceReply" => typeof(C.DivorceReply),
+            "ChangeMarriage" => typeof(C.ChangeMarriage),
             // Refining, and the appraisal that follows it.
             "RefineItem" => typeof(C.RefineItem), "CheckRefine" => typeof(C.CheckRefine),
             "DepositRefineItem" => typeof(C.DepositRefineItem),
@@ -250,6 +257,7 @@ public static class GameSession
             craft.Slots.Distinct().Count() != craft.Slots.Length))
             throw new InvalidDataException("Invalid craft");
         if (packet is C.ChangeAMode mode && !Enum.IsDefined(mode.Mode)) throw new InvalidDataException("Invalid attack mode");
+        if (packet is C.ChangePMode petMode && !Enum.IsDefined(petMode.Mode)) throw new InvalidDataException("Invalid pet mode");
         // Map.OpenDoor walks its door list looking for the index and returns false when it is
         // not there, silently. Index 0 is "no door" in the map data and can never match.
         if (packet is C.Opendoor door && (door.DoorIndex == 0 || door.DoorIndex > 0x7F))
@@ -277,10 +285,13 @@ public static class GameSession
             throw new InvalidDataException("Invalid group invite");
         if (packet is C.DelMember kick && !CharacterName.IsMatch(kick.Name ?? string.Empty))
             throw new InvalidDataException("Invalid group removal");
-        // A player's own keys are 1..16, F1..F8 then Ctrl+F1..F8; 0 clears the binding.
-        // MirConnection.MagicKey routes anything above 16 to a hero this client never
-        // spawns (Server/MirNetwork/MirConnection.cs:1543-1553).
-        if (packet is C.MagicKey magicKey && (magicKey.Key > 16 || magicKey.OldKey > 16 ||
+        if (packet is C.AddMentor master && !CharacterName.IsMatch(master.Name ?? string.Empty))
+            throw new InvalidDataException("Invalid mentor request");
+        // A player's own keys are 1..16, F1..F8 then Ctrl+F1..F8, and 101..156 for this client's
+        // other letters and digits; 0 clears the binding. MirConnection.MagicKey routes what is
+        // between to a hero this client never spawns.
+        if (packet is C.MagicKey magicKey && (magicKey.Key is > 16 and < 101 or > 156 ||
+            magicKey.OldKey is > 16 and < 101 or > 156 ||
             !Enum.IsDefined(magicKey.Spell) || magicKey.Spell == Spell.None))
             throw new InvalidDataException("Invalid skill key");
         if (packet is C.NPCConfirmInput input && (input.NPCID == 0 || string.IsNullOrEmpty(input.PageName) ||

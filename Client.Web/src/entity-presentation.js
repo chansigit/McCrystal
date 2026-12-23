@@ -1,13 +1,17 @@
 export const TEXT_SIZE = 8 * 96 / 72;
 export const PLAYER_NAME_SIZE = 12;
+export const ITEM_NAME_SIZE = 9;
 
 export function nameTop(y, standingOffset, height, scale, gap = 4) {
   return Math.min(y - 40, y + (standingOffset ?? -40)) - height - gap / scale;
 }
 
+// ItemType 1 to 11: weapon, armour, helmet, necklace, bracelet, ring, amulet, belt, boots, stone.
+export function isEquipment(entity) { return entity.ItemType >= 1 && entity.ItemType <= 11; }
+
 export function showName(entity, nameView, hovered) {
   if (entity.Hidden) return false;
-  if (entity.kind === "item") return false;
+  if (entity.kind === "item") return isEquipment(entity);
   if (hovered) return true;
   return nameView && !entity.Dead;
 }
@@ -26,6 +30,16 @@ export function beginAttackAnimation(entity, now, action = "Attack1") {
 export function entityDepth(y, entity) {
   const layer = entity.kind === "item" ? 0 : entity.Dead ? 0.1 : 0.2;
   return y + 32 + layer + Math.abs(Number(entity.ObjectID) || 0) % 1000 / 1000000;
+}
+
+/// <summary>An item's depth, raised over any corpse whose picture covers it.</summary>
+// Native leaves loot under the body that dropped it. Only corpses are passed over, so a
+// living actor or a wall in front still hides an item as before.
+export function itemDepth(depth, point, corpses) {
+  for (const { x, y, width, height, z } of corpses)
+    if (z >= depth && point.x > x - 12 && point.x < x + width + 12 && point.y > y - 12 && point.y < y + height + 12)
+      depth = z + 0.03;
+  return depth;
 }
 
 export function frameIndex(frame, direction, step) {

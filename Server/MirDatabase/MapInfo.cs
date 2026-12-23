@@ -194,7 +194,8 @@ namespace Server.MirDatabase
         }
 
 
-        public void CreateMap()
+        /// <param name="map">This map with its cells already read, or null to read them now.</param>
+        public void CreateMap(Map map = null)
         {
             for (int j = 0; j < Envir.NPCInfoList.Count; j++)
             {
@@ -203,7 +204,8 @@ namespace Server.MirDatabase
                 NPCs.Add(Envir.NPCInfoList[j]);
             }
 
-            Map map = new Map(this);
+            map ??= new Map(this, false);
+            map.PickThread();
 
             if (!map.Load()) return;
 

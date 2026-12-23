@@ -7,6 +7,33 @@ export function equipSlot(info, equipment) {
   if (!slots) return -1;
   return slots.find((slot) => !equipment[slot]) ?? slots.at(-1);
 }
+// Shared/Enums.cs RequiredType: what an item's RequiredAmount is measured in.
+const REQUIREMENTS = [["Level", "等级"], ["MaxAC", "防御上限"], ["MaxMAC", "魔御上限"], ["MaxDC", "攻击上限"],
+  ["MaxMC", "魔法上限"], ["MaxSC", "道术上限"], ["MaxLevel", "等级"], ["MinAC", "防御下限"],
+  ["MinMAC", "魔御下限"], ["MinDC", "攻击下限"], ["MinMC", "魔法下限"], ["MinSC", "道术下限"]];
+const MAX_LEVEL = 6;
+export function requirementText(info) {
+  if (!info?.RequiredAmount) return "";
+  const label = REQUIREMENTS[info.RequiredType || 0]?.[1] || "属性";
+  return `需要${label} ${info.RequiredAmount}${info.RequiredType === MAX_LEVEL ? " 以下" : ""}`;
+}
+// Why HumanObject.CanEquipItem turned an item down, in its own order. S.EquipItem only says
+// that it did. Read after the refusal, never to block a request: the server decides.
+export function equipRefusal(info, slot, user, { stats = {}, weights = {} } = {}, getInfo = () => null) {
+  if (!info || !user) return "";
+  if (info.RequiredGender && !(info.RequiredGender & (1 << user.Gender))) return "性别不符，无法装备";
+  if (info.RequiredClass && !(info.RequiredClass & (1 << user.Class))) return "职业不符，无法装备";
+  const type = info.RequiredType || 0, name = REQUIREMENTS[type]?.[0], need = info.RequiredAmount || 0;
+  const have = type === 0 || type === MAX_LEVEL ? user.Level : Math.trunc(stats[name] || 0);
+  if (name && (type === MAX_LEVEL ? have > need : have < need)) return `${requirementText(info)}，你现在是 ${have}`;
+  const hand = info.Type === 1 || info.Type === 12;
+  const worn = getInfo(user.Equipment[slot]?.ItemIndex)?.Weight || 0;
+  const total = (hand ? weights.hand : weights.wear) - worn + (info.Weight || 0);
+  const limit = hand ? stats.HandWeight : stats.WearWeight;
+  if (total > limit) return `太重：${hand ? "腕力" : "负重"}上限 ${Math.trunc(limit)}，装上后是 ${total}`;
+  if (user.RidingMount && info.Type !== 12) return "骑马时不能更换装备";
+  return "";
+}
 export function canEquipAt(info, slot) { return slotsByType[info?.Type]?.includes(slot) || false; }
 export function emptyBagSlot(bag) {
   const regular = bag.findIndex((item, index) => index >= BELT_SIZE && !item);

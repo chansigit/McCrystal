@@ -2718,7 +2718,8 @@ namespace Server.MirObjects
                 OperateTime = 0;
             }
 
-            if (attacker.Info.AI == 6 || attacker.Info.AI == 58 || attacker.Info.AI == 113)
+            // What a town guard kills earns nobody anything, unless the guard is somebody's pet.
+            if (attacker.Master == null && (attacker.Info.AI == 6 || attacker.Info.AI == 58 || attacker.Info.AI == 113))
                 EXPOwner = null;
 
             else if (attacker.Master != null)

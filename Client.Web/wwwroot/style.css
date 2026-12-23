@@ -8,6 +8,7 @@
   color: #f1f4f3;
   background: #101513;
   color-scheme: dark;
+  --ui: 1;
   letter-spacing: 0;
   font-size: 16px;
 }
@@ -50,10 +51,12 @@ input:focus-visible {
   border-radius: 3px;
   background: #0b110de8;
   color: #f0d99b;
-  font: 12px/1.25 Arial, sans-serif;
+  font: calc(13px * var(--ui))/1.3 "PingFang SC", system-ui, Arial, sans-serif;
   pointer-events: none;
   white-space: nowrap;
 }
+.item-tip { z-index: 1000; max-width: 320px; color: #e8e2cf; }
+.item-tip strong { color: #f0d99b; }
 canvas {
   display: block;
   width: 100%;
@@ -451,7 +454,8 @@ canvas {
 #world-header button {
   pointer-events: auto;
 }
-#attack-mode { pointer-events: auto; width: 100px; flex: 0 0 100px; font: inherit; color: #f1f4f3; background: #20362a; border: 1px solid #486553; border-radius: 4px; padding: 6px; }
+#attack-mode, #pet-mode { pointer-events: auto; width: 100px; flex: 0 0 100px; font: inherit; color: #f1f4f3; background: #20362a; border: 1px solid #486553; border-radius: 4px; padding: 6px; }
+#pet-mode { width: 150px; flex-basis: 150px; }
 #map-title {
   font-size: 17px;
 }
@@ -722,7 +726,6 @@ progress::-moz-progress-bar {
   #weight-bar { display: block; }
   #weight-label, #space-label, #hud-gold { display: inline; }
 }
-#game.aiming { cursor: crosshair; }
 #skills-panel { position:fixed; right:16px; top:70px; width:264px; height:378px; overflow:hidden; background:url("/assets/frame?library=Title&index=504") 0 0/100% 100% no-repeat; padding:90px 8px 8px; color:#ded3ad; image-rendering:pixelated; }
 #skills-panel header { position:absolute; inset:0 0 auto; display:flex; justify-content:space-between; align-items:center; }
 #skills-panel h2 { font:12px serif; margin:5px 10px; }
@@ -745,7 +748,7 @@ progress::-moz-progress-bar {
   #hud {
     left: 50%;
     right: auto;
-    width: min(1280px, 100vw);
+    width: min(1280px, calc(100vw / var(--ui)));
     height: auto;
     aspect-ratio: 1024 / 152;
     padding: 0;
@@ -888,8 +891,7 @@ progress::-moz-progress-bar {
     height: 44.74%;
     border: 0;
     border-radius: 0;
-    background: url("/assets/frame?library=Prguse&index=2221") 0 0 / 100% 100% no-repeat;
-    image-rendering: pixelated;
+    background: #0c120fd9;
     pointer-events: auto;
   }
   #hud #messages {
@@ -897,7 +899,7 @@ progress::-moz-progress-bar {
     inset: 2px 2.3% 20% 2px;
     height: auto;
     padding: 1px 6px;
-    font-size: clamp(12px, 0.78vw, 14px);
+    font-size: 13px;
     line-height: 1.25;
     background: transparent;
   }
@@ -918,7 +920,7 @@ progress::-moz-progress-bar {
     font-size: 12px;
   }
   #hud #chat-form button { display: none; }
-  #hud #chat-status { position: absolute; left: 2px; bottom: 20%; padding: 0 6px; }
+  #hud #chat-status { position: absolute; right: 2px; bottom: 20%; padding: 0 6px; background: #0b1512; }
   #hud .actions { display: contents; }
   #hud .actions .icon {
     position: absolute;
@@ -946,6 +948,17 @@ progress::-moz-progress-bar {
   #open-skills:hover { background-image: url("/assets/frame?library=Prguse&index=1907"); }
   #open-skills:active { background-image: url("/assets/frame?library=Prguse&index=1908"); }
   #toggle-chat { left: 95.117%; background: url("/assets/frame?library=Prguse&index=1909") no-repeat; }
+  /* The native frame has no socket for these four, so they sit as plain buttons just above it.
+     Without a place of their own they all land, transparent, on the frame's left edge. */
+  #hud .actions :is(#open-group, #open-relations, #start-trade, #inspect-player) {
+    top: auto; bottom: calc(100% + 8px); width: 36px; height: 36px;
+    color: #f1f4f3; background: #20362ae6; border: 1px solid #486553; border-radius: 4px;
+  }
+  #hud .actions :is(#open-group, #open-relations, #start-trade, #inspect-player) svg { display: block; margin: auto; }
+  #open-group { right: 144px; }
+  #open-relations { right: 100px; }
+  #start-trade { right: 56px; }
+  #inspect-player { right: 12px; }
 }
 @media (max-width: 1100px) { #skills-panel { max-height: calc(100% - 245px); } }
 @media (max-width: 650px) { #skills-panel { max-height: calc(100% - 290px); } }
@@ -978,11 +991,13 @@ progress::-moz-progress-bar {
     width: 100%;
     justify-content: center;
     margin: 0;
-    gap: 16px;
+    gap: 4px;
   }
   #belt { width: 100%; justify-content: center; }
   .actions .icon {
     height: 38px;
+    width: 40px;
+    min-width: 0;
   }
   #game {
     bottom: 210px;
@@ -1013,7 +1028,7 @@ progress::-moz-progress-bar {
 #radar-title { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 6px; }
 #minimap .icon { width: 28px; height: 28px; }
 #minimap .icon svg { width: 17px; height: 17px; }
-#map-panel { position: fixed; z-index: 10; top: 64px; left: 50%; transform: translateX(-50%); width: min(760px, calc(100% - 24px), calc((100dvh - 360px) * 1.48)); border: 1px solid #8a9d86; background: transparent; }
+#map-panel { position: fixed; z-index: 10; top: 64px; left: 50%; transform: translateX(-50%); width: min(760px, calc(100% - 24px), calc(((100dvh / var(--ui)) - 360px) * 1.48)); border: 1px solid #8a9d86; background: transparent; }
 #map-panel header, #map-panel footer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px; background: #142018ee; }
 #large-map-title { flex: 1; min-width: 80px; font-size: 14px; overflow-wrap: anywhere; }
 #map-panel [role="tablist"] { display: flex; }
@@ -1085,14 +1100,14 @@ progress::-moz-progress-bar {
 #storage-hint, #storage-status { font-size: 13px; overflow-wrap: anywhere; margin: 2px 0; }
 #storage-hint { color: #cfd8d4; }
 #storage-status { color: #e2cc92; }
-@media (max-width: 650px) { #world-header { gap: 6px; padding: 0 8px; } #map-title { max-width: 90px; overflow: hidden; text-overflow: ellipsis; } #attack-mode { width: 94px; flex-basis: 94px; font-size: 13px; } #latency { display: none; } }
+@media (max-width: 650px) { #world-header { gap: 6px; padding: 0 8px; } #map-title { max-width: 90px; overflow: hidden; text-overflow: ellipsis; } #attack-mode, #pet-mode { width: 84px; flex-basis: 84px; font-size: 13px; } #latency { display: none; } }
 #npc-input-form { display: grid; gap: 10px; }
 #npc-input-form[hidden] { display: none; }
 #npc-input-value { width: 100%; min-width: 0; height: 42px; font: inherit; padding: 8px; color: #fff; background: #101917; border: 1px solid #849d977a; border-radius: 4px; }
 .npc-input-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .npc-input-actions button { min-height: 40px; padding: 6px 18px; color: #f1f4f3; background: #263c31; border: 1px solid #829879; border-radius: 4px; }
 .npc-input-actions button[type="submit"] { color: #10241c; background: #76d1b6; }
-@media (max-width: 650px) { #minimap { width: 112px; } #map-panel { top: 58px; width: calc(100% - 16px); max-height: calc(100dvh - 280px); overflow: auto; } }
+@media (max-width: 650px) { #minimap { width: 112px; } #map-panel { top: 58px; width: calc(100% - 16px); max-height: calc((100dvh / var(--ui)) - 280px); overflow: auto; } }
 #revive-panel { position: fixed; z-index: 14; top: 50%; left: 50%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 12px; width: min(320px, calc(100% - 24px)); background: #17211af5; border: 1px solid #829879; padding: 20px 16px; border-radius: 6px; text-align: center; }
 #revive-title { font-size: 20px; margin: 0; color: #f0b9b0; }
 #revive-town { min-height: 40px; padding: 6px 24px; color: #10241c; background: #76d1b6; border: 1px solid #829879; border-radius: 4px; }
@@ -1122,15 +1137,15 @@ progress::-moz-progress-bar {
 #trade-mine, #trade-theirs { grid-template-columns: repeat(10, 32px); }
 #trade-window, #refine-panel {
   position: fixed; z-index: 13; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: min(560px, calc(100% - 24px)); max-height: calc(100dvh - 120px); overflow: auto;
+  width: min(560px, calc(100% - 24px)); max-height: calc((100dvh / var(--ui)) - 120px); overflow: auto;
   padding: 12px 14px; background: #17211af5; border: 1px solid #829879; border-radius: 6px;
 }
-#trade-window[hidden], #refine-panel[hidden], #group-panel[hidden] { display: none; }
-#trade-window header, #refine-panel header, #group-panel header {
+#trade-window[hidden], #refine-panel[hidden], #group-panel[hidden], #relation-panel[hidden] { display: none; }
+#trade-window header, #refine-panel header, #group-panel header, #relation-panel header {
   display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
 }
-#trade-window h2, #refine-panel h2, #group-panel h2 { flex: 1; font-size: 17px; margin: 0; }
-#trade-window h3, #refine-panel h3, #group-panel h3 { font-size: 14px; margin: 10px 0 4px; color: #cfd8d4; }
+#trade-window h2, #refine-panel h2, #group-panel h2, #relation-panel h2 { flex: 1; font-size: 17px; margin: 0; }
+#trade-window h3, #refine-panel h3, #group-panel h3, #relation-panel h3 { font-size: 14px; margin: 10px 0 4px; color: #cfd8d4; }
 #trade-window h3 small, #group-panel h2 small { color: #e2cc92; font-weight: normal; }
 .trade-sides, #refine-materials-block { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 #refine-materials-block[hidden] { display: none; }
@@ -1146,14 +1161,14 @@ progress::-moz-progress-bar {
 .trade-actions button[aria-pressed="true"], .group-actions button[aria-pressed="true"] {
   color: #10241c; background: #76d1b6;
 }
-.trade-actions .danger, .group-row button { color: #f0b9b0; background: #241716ee; border-color: #8f6b6b80; }
+.trade-actions .danger, .group-actions .danger, .group-row button { color: #f0b9b0; background: #241716ee; border-color: #8f6b6b80; }
 #trade-slot-hint, #refine-hint, #group-hint { font-size: 13px; color: #cfd8d4; margin: 8px 0 2px; }
-#trade-window-status, #refine-status, #group-status { font-size: 13px; color: #e2cc92; margin: 2px 0; min-height: 18px; }
+#trade-window-status, #refine-status, #group-status, #relation-status { font-size: 13px; color: #e2cc92; margin: 2px 0; min-height: 18px; }
 /* 查看装备 shows fourteen slots and nothing that can be moved, so it is a read-only grid
    rather than the .item-grid the bag and the vault share. */
 #inspect-panel {
   position: fixed; z-index: 13; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: min(460px, calc(100% - 24px)); max-height: calc(100dvh - 120px); overflow: auto;
+  width: min(460px, calc(100% - 24px)); max-height: calc((100dvh / var(--ui)) - 120px); overflow: auto;
   padding: 12px 14px; background: #17211af5; border: 1px solid #829879; border-radius: 6px;
 }
 #inspect-panel[hidden] { display: none; }
@@ -1168,27 +1183,58 @@ progress::-moz-progress-bar {
 .inspect-slot img { width: 32px; height: 32px; object-fit: contain; image-rendering: pixelated; }
 .inspect-slot small { font-size: 12px; overflow-wrap: anywhere; }
 .inspect-empty { color: #7d8b86; }
-#group-panel {
+#group-panel, #relation-panel {
   position: fixed; z-index: 12; right: 12px; top: 120px; width: min(300px, calc(100% - 24px));
-  max-height: calc(100dvh - 260px); overflow: auto; padding: 10px 12px;
+  max-height: calc((100dvh / var(--ui)) - 260px); overflow: auto; padding: 10px 12px;
   background: #17211af0; border: 1px solid #829879; border-radius: 6px;
 }
 .group-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 14px; }
 .group-row span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-#group-list p { margin: 4px 0; font-size: 13px; color: #cfd8d4; }
-#trade-invite, #group-invite {
+#group-list p, #relation-panel div p { margin: 4px 0; font-size: 13px; color: #cfd8d4; }
+#trade-invite, #group-invite, #relation-invite {
   position: fixed; z-index: 15; top: 50%; left: 50%; transform: translate(-50%, -50%);
   display: grid; justify-items: center; gap: 12px; width: min(320px, calc(100% - 24px));
   padding: 20px 16px; background: #17211af5; border: 1px solid #829879; border-radius: 6px; text-align: center;
 }
-#trade-invite[hidden], #group-invite[hidden] { display: none; }
-#trade-invite h2, #group-invite h2 { font-size: 17px; margin: 0; }
-#trade-invite button, #group-invite button {
+#trade-invite[hidden], #group-invite[hidden], #relation-invite[hidden] { display: none; }
+#trade-invite h2, #group-invite h2, #relation-invite h2 { font-size: 17px; margin: 0; }
+#trade-invite button, #group-invite button, #relation-invite button {
   min-height: 40px; padding: 6px 20px; font: inherit; color: #f1f4f3;
   background: #263c31; border: 1px solid #829879; border-radius: 4px;
 }
-#trade-accept, #group-accept { color: #10241c; background: #76d1b6; }
+#trade-accept, #group-accept, #relation-accept { color: #10241c; background: #76d1b6; }
 @media (max-width: 650px) {
-  #group-panel { right: 8px; top: 100px; width: calc(100% - 16px); }
+  #group-panel, #relation-panel { right: 8px; top: 100px; width: calc(100% - 16px); }
   .item-grid { grid-template-columns: repeat(6, 32px); }
 }
+.group-actions [hidden] { display: none; }
+#relation-invite { z-index: 16; }
+#buff-bar { position: fixed; top: 60px; left: 188px; display: flex; flex-wrap: wrap; gap: 4px; max-width: min(320px, calc(100% - 200px)); }
+#buff-bar[hidden] { display: none; }
+.buff { position: relative; width: 28px; height: 40px; text-align: center; color: #ecdba7; }
+.buff img { display: block; width: 28px; height: 28px; object-fit: contain; image-rendering: pixelated; }
+.buff img[hidden] { display: none; }
+.buff[data-initial]::before { content: attr(data-initial); display: block; width: 28px; height: 28px; font-size: 14px; line-height: 26px; background: #20362a; border: 1px solid #829879; border-radius: 4px; }
+.buff small { display: block; font-size: 10px; line-height: 12px; white-space: nowrap; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+.buff.ending img, .buff.ending::before { animation: buff-ending 1s steps(1) infinite; }
+@keyframes buff-ending { 50% { opacity: 0.15; } }
+@media (prefers-reduced-motion: reduce) { .buff.ending img, .buff.ending::before { animation: none; opacity: 0.6; } }
+@media (max-width: 650px) { #buff-bar { left: 128px; max-width: calc(100% - 136px); } }
+
+/* Panels grow with the window (src/ui-scale.js). The world canvas and the login screen size
+   themselves. */
+body > :not(#game, #account-screen, script) { zoom: var(--ui); }
+@media (min-width: 1101px) {
+  #hud, #hud *, #inventory, #equipment, #skills-panel, .slot img, .skill-entry img, .shop-row img,
+  .craft-need img, .inspect-slot img, .buff img { image-rendering: auto; }
+}
+#ui-size { font: inherit; font-size: 13px; height: 32px; color: #f1f4f3; background: #1c2c24; border: 1px solid #54776370; border-radius: 4px; }
+@media (max-width: 1100px) { #ui-size { display: none; } }
+.drag-handle { cursor: move; touch-action: none; user-select: none; }
+.drag-handle :is(button, select, input) { cursor: pointer; }
+#skills-panel h2, #inventory h2, #equipment h2 { font-size: 14px; }
+#skill-list { align-content: start; }
+.skill-row .skill-entry.binding { background: #3a3315; outline: 1px solid #ead28d; }
+.skill-key { font-size: 13px; min-width: 44px; height: 30px; }
+.slot small, .belt-key, .buff small { font-size: 12px; }
+#radar-title, #map-location, #map-panel footer label { font-size: 13px; }

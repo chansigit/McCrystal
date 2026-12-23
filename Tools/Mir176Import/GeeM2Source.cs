@@ -76,7 +76,8 @@ public sealed record MonsterRow(
 /// The first field is the map's file name, not an index -- `3` is 3.map and `D101` is
 /// D101.map -- so a spawn resolves against the same names mapinfo.txt uses.
 /// </remarks>
-public sealed record Spawn(string MapFile, int X, int Y, string Monster, int Spread, int Count, int Minutes);
+public sealed record Spawn(string MapFile, int X, int Y, string Monster, int Spread, int Count, int Minutes,
+    byte Direction = 0);
 
 public sealed record StartPoint(string File, int X, int Y);
 
@@ -286,6 +287,24 @@ public sealed class GeeM2Source
             spawns.Add(new Spawn(f[0], x, y, f[3], spread, count, minutes));
         }
         return spawns;
+    }
+
+    /// <summary>Envir/GuardList.txt: the town guards, which mongen.txt does not mention.</summary>
+    /// <remarks>
+    /// `卫士   0   409, 189   : 1` is name, map, x, y and the way it faces, numbered as
+    /// Crystal's MirDirection is. M2 stands one guard on each spot and puts it back when it dies.
+    /// </remarks>
+    public List<Spawn> Guards()
+    {
+        var guards = new List<Spawn>();
+        foreach (var raw in ReadGbk(Path.Combine(root, "Envir", "GuardList.txt")))
+        {
+            var f = raw.Split(';')[0].Split(new[] { ' ', '\t', ',', ':' }, StringSplitOptions.RemoveEmptyEntries);
+            if (f.Length < 5 || !int.TryParse(f[2], out int x) || !int.TryParse(f[3], out int y)) continue;
+            if (!byte.TryParse(f[4], out byte direction) || direction > 7) continue;
+            guards.Add(new Spawn(f[1], x, y, f[0], 0, 1, 1, direction));
+        }
+        return guards;
     }
 
     public string ScriptDirectory => Path.Combine(root, "Envir", "market_def");

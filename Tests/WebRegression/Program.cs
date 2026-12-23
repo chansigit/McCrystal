@@ -128,6 +128,13 @@ for (int mode = 0; mode <= 5; mode++)
         "Native attack mode survives round trip: " + mode);
 }
 Reject("""{"type":"ChangeAMode","data":{"Mode":6}}""", "Unknown attack mode rejected");
+for (int mode = 0; mode <= 4; mode++)
+{
+    var command = Parse(JsonSerializer.Serialize(new { type = "ChangePMode", data = new { Mode = mode } }));
+    Check((int)((ClientPackets.ChangePMode)Packet.ReceivePacket(command.GetPacketBytes().ToArray(), out _)).Mode == mode,
+        "Native pet mode survives round trip: " + mode);
+}
+Reject("""{"type":"ChangePMode","data":{"Mode":5}}""", "Unknown pet mode rejected");
 
 // F1..F8 map to UserMagic.Key 1..8. MirConnection.MagicKey routes any key above 16 to the
 // hero, which this client never spawns, so the gateway keeps the range at 8.
@@ -138,6 +145,9 @@ Reject("""{"type":"ChangeAMode","data":{"Mode":6}}""", "Unknown attack mode reje
         "A skill hotkey assignment reaches the server");
 }
 Reject("""{"type":"MagicKey","data":{"Spell":1,"Key":17,"OldKey":0}}""", "A hero skill key is rejected");
+Reject("""{"type":"MagicKey","data":{"Spell":1,"Key":157,"OldKey":0}}""", "A key past the last letter and digit is rejected");
+Check(((ClientPackets.MagicKey)Packet.ReceivePacket(Parse("""{"type":"MagicKey","data":{"Spell":1,"Key":156,"OldKey":101}}""").GetPacketBytes().ToArray(), out _)).Key == 156,
+    "A letter or digit skill key reaches the server");
 Reject("""{"type":"MagicKey","data":{"Spell":0,"Key":1,"OldKey":0}}""", "A keyed non-spell is rejected");
 var pricedInfo = new ItemInfo { Index = 99, Price = 1000, Durability = 10000 };
 var pricedItem = new UserItem(pricedInfo) { UniqueID = 45, Count = 7, MaxDura = 9000, CurrentDura = 5000 };
@@ -527,6 +537,31 @@ Reject("""{"type":"AddMember","data":{"Name":"a b"}}""", "Party invite with an i
 Check(Parse("""{"type":"DelMember","data":{"Name":"Someone"}}""") is ClientPackets.DelMember, "Party removal accepted");
 Check(Parse("""{"type":"GroupInvite","data":{"AcceptInvite":false}}""") is ClientPackets.GroupInvite, "Party invite answer accepted");
 Check(Parse("""{"type":"SwitchGroup","data":{"AllowGroup":false}}""") is ClientPackets.SwitchGroup, "Grouping toggle accepted");
+
+Check(((ClientPackets.AddMentor)Parse("""{"type":"AddMentor","data":{"Name":"Someone"}}""")).Name == "Someone",
+    "A mentor request carries the character name");
+Reject("""{"type":"AddMentor","data":{"Name":"a b"}}""", "Mentor request with an invalid name rejected");
+Reject("""{"type":"AddMentor","data":{}}""", "Mentor request with no name rejected");
+Check(((ClientPackets.MentorReply)Parse("""{"type":"MentorReply","data":{"AcceptInvite":true}}""")).AcceptInvite &&
+    ((ClientPackets.MarriageReply)Parse("""{"type":"MarriageReply","data":{"AcceptInvite":true}}""")).AcceptInvite &&
+    !((ClientPackets.DivorceReply)Parse("""{"type":"DivorceReply","data":{"AcceptInvite":false}}""")).AcceptInvite,
+    "Mentor, marriage and divorce answers carry the answer");
+Check(Parse("""{"type":"AllowMentor","data":{}}""") is ClientPackets.AllowMentor &&
+    Parse("""{"type":"CancelMentor","data":{}}""") is ClientPackets.CancelMentor &&
+    Parse("""{"type":"MarriageRequest","data":{}}""") is ClientPackets.MarriageRequest &&
+    Parse("""{"type":"DivorceRequest","data":{}}""") is ClientPackets.DivorceRequest &&
+    Parse("""{"type":"ChangeMarriage","data":{}}""") is ClientPackets.ChangeMarriage,
+    "The relationship commands that carry nothing are accepted");
+using (var buffed = JsonDocument.Parse(JsonSerializer.Serialize(new ServerPackets.AddBuff
+{
+    Buff = new ClientBuff { Type = BuffType.SoulShield, ObjectID = 7, ExpireTime = 60000, Stats = new Stats { [Stat.MaxMAC] = 3 } }
+}, GameSession.Json)))
+{
+    var buff = buffed.RootElement.GetProperty("Buff");
+    Check(buff.GetProperty("Type").GetInt32() == 6 && buff.GetProperty("ExpireTime").GetInt64() == 60000 &&
+        !buff.GetProperty("Paused").GetBoolean() && buff.GetProperty("Stats").GetProperty("MaxMAC").GetInt32() == 3,
+        "A buff reaches the browser with its type, remaining time and stats");
+}
 
 // S.TradeItem is the partner's whole offer in one array, and S.TradeGold their running total.
 using (var offer = JsonDocument.Parse(JsonSerializer.Serialize(

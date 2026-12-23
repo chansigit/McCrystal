@@ -1,3 +1,4 @@
+using System.Drawing;
 using Server.ContentPacks;
 using Server.MirDatabase;
 using Server.MirObjects;
@@ -27,6 +28,7 @@ var tests = new (string Name, Action Run)[]
     ("Script MOVE lines are read the way the NPC parser reads them", ScriptMoveReading),
     ("Classic map headers report dimensions and format", ClassicMapInspection),
     ("Titled classic maps use 12-byte cells", TitledClassicMapInspection),
+    ("A 12-byte cell gives up its door from byte 6", ClassicMapDoors),
     ("C# map headers enforce their version", CSharpMapInspection),
     ("Truncated map data is rejected", TruncatedMapInspection),
     ("Windows drop paths and nested inserts resolve on the host platform", DropPaths),
@@ -41,7 +43,8 @@ var tests = new (string Name, Action Run)[]
     ("Capacity matches actual AddItem across 500 inventories", CapacityMatchesInsertion),
     ("Trade deposits require a reciprocal partner", InvalidTradeDeposit),
     ("Trade gold rejects overflow without changing balances", TradeGoldOverflow),
-    ("Trade gold accepts the exact maximum", TradeGoldMaximum)
+    ("Trade gold accepts the exact maximum", TradeGoldMaximum),
+    ("Teleport lands on the farthest free cell before a wall", TeleportLanding)
 };
 
 int failed = 0;
@@ -211,6 +214,31 @@ static void TitledClassicMapInspection()
     Check(result.IsValid);
     Check(result.Format == "OldSchool");
     Check(result.RequiredBytes == bytes.Length);
+}
+
+static void ClassicMapDoors()
+{
+    // Cell (1, 2) holds door 33 with the flag bit set, and cell (0, 1) an animated front tile.
+    var bytes = new byte[52 + 2 * 3 * 12];
+    BitConverter.GetBytes((short)2).CopyTo(bytes, 0);
+    BitConverter.GetBytes((short)3).CopyTo(bytes, 2);
+    int Cell(int x, int y) => 52 + (x * 3 + y) * 12;
+    bytes[Cell(1, 2) + 6] = 33 | 0x80;
+    bytes[Cell(1, 2) + 7] = 13;
+    bytes[Cell(0, 1) + 8] = 4;
+    bytes[Cell(1, 0) + 11] = 105;
+
+    var map = (Server.MirEnvir.Map)System.Runtime.CompilerServices.RuntimeHelpers
+        .GetUninitializedObject(typeof(Server.MirEnvir.Map));
+    map.Doors = new();
+    typeof(Server.MirEnvir.Map).GetMethod("LoadMapCellsv0",
+        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(map, new object[] { bytes });
+
+    Check(map.Doors.Count == 1 && map.DoorIndex[1, 2]?.index == 33);
+    Check(map.DoorIndex[0, 1] == null);
+    Check(map.Cells[1, 0].FishingAttribute == 5);
+    Check(!map.CheckDoorOpen(new System.Drawing.Point(1, 2)));
+    Check(map.CheckDoorOpen(new System.Drawing.Point(0, 1)));
 }
 
 static void CSharpMapInspection()
@@ -429,6 +457,17 @@ static void TradeGoldMaximum()
     Check(player.Account.Gold == 5 && player.TradeGoldAmount == uint.MaxValue);
     Check(player.Packets.Single() is S.LoseGold { Gold: 5 });
     Check(partner.Packets.Single() is S.TradeGold { Amount: uint.MaxValue });
+}
+
+static void TeleportLanding()
+{
+    var from = new Point(10, 10);
+    Point? Land(int steps, Func<Point, bool> open, Func<Point, bool> free) => HumanObject.LandingCell(from, MirDirection.Right, steps, open, free);
+    Check(Land(9, _ => true, _ => true) == new Point(19, 10));
+    Check(Land(9, p => p.X != 15, _ => true) == new Point(14, 10));            // a wall, with floor behind it
+    Check(Land(5, _ => true, p => p.X != 12) == new Point(15, 10));            // over a monster
+    Check(Land(5, _ => true, p => p.X < 14) == new Point(13, 10));             // the end is taken
+    Check(Land(5, p => p.X < 13, p => p.X > 12) == null);                      // nowhere to stand
 }
 
 sealed class TestPlayer : PlayerObject

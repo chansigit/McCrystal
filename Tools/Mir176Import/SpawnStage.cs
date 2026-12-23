@@ -11,7 +11,7 @@ namespace Mir176Import;
 /// so both are copied straight across.
 ///
 /// Direction only matters to the monsters that read it -- a town guard faces the way its
-/// respawn says -- and 1.76 does not carry one, so every spawn faces up. RandomDelay is left
+/// respawn says -- and mongen.txt does not carry one, so its spawns face up; GuardList.txt does. RandomDelay is left
 /// at zero, which makes a wave land on its delay exactly, the way M2 does it.
 /// </remarks>
 public static class SpawnStage
@@ -37,8 +37,10 @@ public static class SpawnStage
         ["牛头侍卫8"] = "牛魔侍卫8",
     };
 
-    public static Result Convert(List<Spawn> spawns, List<MapInfo> maps, List<MonsterInfo> monsters)
+    public static Result Convert(List<Spawn> mongen, List<Spawn> guards, List<MapInfo> maps, List<MonsterInfo> monsters)
     {
+        // Guards last, so the respawn numbers of everything else stay what they were.
+        var spawns = mongen.Concat(guards).ToList();
         var report = new StringBuilder();
         var notes = new List<string>();
         var missingMonster = new SortedDictionary<string, int>(StringComparer.Ordinal);
@@ -73,7 +75,7 @@ public static class SpawnStage
                 Count = (ushort)Math.Clamp(spawn.Count, 0, ushort.MaxValue),
                 Spread = (ushort)Math.Clamp(spawn.Spread, 0, ushort.MaxValue),
                 Delay = (ushort)Math.Clamp(spawn.Minutes, 1, ushort.MaxValue),
-                Direction = 0,
+                Direction = spawn.Direction,
                 RespawnIndex = ++index,
             });
             placed++;
@@ -81,7 +83,7 @@ public static class SpawnStage
 
         report.AppendLine("## 刷怪");
         report.AppendLine();
-        report.AppendLine($"mongen.txt {spawns.Count} 行，落到地图上 {placed} 行，" +
+        report.AppendLine($"mongen.txt {mongen.Count} 行，GuardList.txt（城镇卫士）{guards.Count} 行，落到地图上 {placed} 行，" +
             $"覆盖 {maps.Count(m => m.Respawns.Count > 0)} 张地图。");
         report.AppendLine($"同时在线的怪物上限是 {spawns.Sum(s => (long)s.Count)} 只（各行 count 之和，" +
             "服务端还会乘 SpawnMultiplier）。");

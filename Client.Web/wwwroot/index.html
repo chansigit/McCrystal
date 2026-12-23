@@ -96,9 +96,17 @@
     <header id="world-header" hidden>
       <strong id="map-title"></strong><span id="coordinates"></span
       ><span class="spacer"></span><span id="latency"></span>
-      <select id="attack-mode" aria-label="攻击模式" title="攻击模式" disabled>
+      <select id="attack-mode" aria-label="攻击模式" title="攻击模式（Ctrl+H）" disabled>
         <option value="0">和平</option><option value="1">组队</option><option value="2">行会</option>
         <option value="3">敌对行会</option><option value="4">红灰名</option><option value="5">全体</option>
+      </select>
+      <select id="pet-mode" aria-label="宠物模式" title="宠物模式（Ctrl+A）" disabled>
+        <option value="0">宠物：跟随攻击</option><option value="1">宠物：只跟随</option><option value="2">宠物：只攻击</option>
+        <option value="3">宠物：休息</option><option value="4">宠物：打我的目标</option>
+      </select>
+      <select id="ui-size" aria-label="界面和文字大小" title="界面和文字大小">
+        <option value="0">大小：自动</option><option value="1">小</option><option value="1.25">中</option>
+        <option value="1.5">大</option><option value="1.75">特大</option>
       </select>
       <button id="name-toggle" class="icon" title="常驻名字" aria-label="常驻名字" aria-pressed="true"><i data-lucide="eye"></i></button>
       <button id="sound-toggle" class="icon" title="静音" aria-label="静音" aria-pressed="true"><i data-lucide="volume-2"></i></button>
@@ -110,6 +118,7 @@
     </header>
     <div id="world-status" role="status" hidden></div>
     <div id="skill-status" role="status"></div>
+    <div id="buff-bar" hidden role="group" aria-label="状态效果"></div>
     <aside id="minimap" hidden aria-label="小地图">
       <header><span id="radar-title"></span><button id="radar-toggle" class="icon" title="收起或展开局部地图" aria-label="收起或展开局部地图" aria-expanded="true"><i data-lucide="chevron-up"></i></button></header>
       <canvas id="minimap-canvas" width="192" height="174" aria-label="局部地图"></canvas>
@@ -191,6 +200,29 @@
     <section id="group-invite" hidden role="alertdialog" aria-labelledby="group-invite-name">
       <h2 id="group-invite-name"></h2>
       <div class="dialog-actions"><button id="group-decline" type="button">拒绝</button><button id="group-accept" type="button">接受</button></div>
+    </section>
+    <aside id="relation-panel" hidden aria-label="师徒与婚姻">
+      <header><h2>师徒与婚姻</h2><button id="relation-close" class="icon" title="关闭" aria-label="关闭师徒与婚姻"><i data-lucide="x"></i></button></header>
+      <h3>师徒</h3>
+      <div id="mentor-info"></div>
+      <div class="group-actions">
+        <input id="mentor-name" maxlength="15" placeholder="师傅的角色名" autocomplete="off" spellcheck="false" aria-label="师傅的角色名" />
+        <button id="mentor-add" type="button">拜师</button>
+        <button id="mentor-cancel" class="danger" type="button" hidden>解除师徒</button>
+        <button id="mentor-allow" type="button" aria-pressed="false">允许拜师：关</button>
+      </div>
+      <h3>婚姻</h3>
+      <div id="lover-info"></div>
+      <div class="group-actions">
+        <button id="marry" type="button">向面前的人求婚</button>
+        <button id="divorce" class="danger" type="button" hidden>请求离婚</button>
+        <button id="marriage-allow" type="button" aria-pressed="false">允许求婚：关</button>
+      </div>
+      <p id="relation-status" role="status"></p>
+    </aside>
+    <section id="relation-invite" hidden role="alertdialog" aria-labelledby="relation-invite-text">
+      <h2 id="relation-invite-text"></h2>
+      <div class="dialog-actions"><button id="relation-decline" type="button">拒绝</button><button id="relation-accept" type="button">接受</button></div>
     </section>
     <section id="refine-panel" hidden aria-label="修炼">
       <header><h2 id="refine-title">修炼</h2><button id="refine-close" class="icon" title="关闭" aria-label="关闭修炼"><i data-lucide="x"></i></button></header>
@@ -301,6 +333,7 @@
         <button id="open-equipment" class="icon" title="装备" aria-label="装备"><i data-lucide="shirt"></i></button>
         <button id="open-skills" class="icon" title="技能" aria-label="技能"><i data-lucide="wand-sparkles"></i></button>
         <button id="open-group" class="icon" title="队伍" aria-label="队伍"><i data-lucide="users"></i></button>
+        <button id="open-relations" class="icon" title="师徒与婚姻" aria-label="师徒与婚姻"><i data-lucide="heart-handshake"></i></button>
         <button id="start-trade" class="icon" title="与面前的人交易" aria-label="与面前的人交易"><i data-lucide="handshake"></i></button>
         <button id="inspect-player" class="icon" title="查看面前的人" aria-label="查看面前的人"><i data-lucide="search"></i></button>
         <button
