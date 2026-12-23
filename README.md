@@ -16,53 +16,30 @@ The server and the web page listen on your own machine only, so this suits playi
 
 ## Install
 
-Tested on Apple Silicon Macs. You need about 10 GB of disk space, most of it for the game art.
-
-**1. Install the dependencies**
+You need a Mac with [Homebrew](https://brew.sh) and about 12 GB of free disk space. Tested on Apple Silicon. Paste this into Terminal:
 
 ```sh
-brew install dotnet@8 node
-export PATH="/opt/homebrew/opt/dotnet@8/bin:$PATH"
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/chansigit/McCrystal/main/install.sh)"
 ```
 
-Homebrew does not put `dotnet@8` on your PATH, which is what the second line is for. Node.js must be version 20 or newer.
+It installs the server and the web client into `~/McCrystal`:
 
-**2. Get the code**
+1. installs .NET 8 and Node.js with Homebrew, if you don't have them
+2. downloads the code
+3. imports the 1.76 maps from [Mir2-GeeM2](https://github.com/cjlaaa/Mir2-GeeM2)
+4. builds everything
+5. downloads the art and sounds, about 8 GB, from the Crystal project's patch server
 
-```sh
-git clone https://github.com/chansigit/McCrystal.git
-cd McCrystal
-```
-
-**3. Download the art and sounds** (about 8 GB)
-
-```sh
-python3 Client.Web/get-assets.py
-```
-
-They come from the Crystal project's own patch server. If the download is interrupted, run the command again to resume.
-
-**4. Import the maps**
-
-The repository has the database and scripts but not the map files. Import those from the original 1.76 data:
-
-```sh
-mkdir -p ThirdParty/legend-176/repos ThirdParty/legend-176/snapshots/geem2-official-176
-git clone --filter=blob:none --no-checkout https://github.com/cjlaaa/Mir2-GeeM2 ThirdParty/legend-176/repos/mir2-geem2
-git -C ThirdParty/legend-176/repos/mir2-geem2 archive 48bfebd | tar -x -C ThirdParty/legend-176/snapshots/geem2-official-176
-dotnet run --project Tools/Mir176Import -- --source ThirdParty/legend-176/snapshots/geem2-official-176 \
-    --pack Packs/mir-176/pack.yaml --report docs/reports/mir-176-import.md --write
-```
-
-You only need to do all this once.
+If it is interrupted, run the same command again: finished steps are skipped and the download resumes. To use another folder, run `export MCCRYSTAL_DIR=/your/folder` first. If you already have a clone, run `./install.sh` inside it.
 
 ## Start and stop
 
 ```sh
+cd ~/McCrystal
 ./Client.Web/play-176.sh
 ```
 
-The first start compiles everything, so it takes longer. When you see `Open http://127.0.0.1:5080`, open <http://127.0.0.1:5080> in your browser, register an account, create a character and enter the game.
+When you see `Open http://127.0.0.1:5080`, open <http://127.0.0.1:5080> in your browser, register an account, create a character and enter the game.
 
 - **Stop:** press Ctrl+C in the terminal. The server saves before it exits.
 - **Update:** stop, run `git pull`, start again, then press Cmd+Shift+R in the browser to force a refresh.
@@ -121,8 +98,8 @@ Drop tables are in `Packs/mir-176/Envir/Drops`, one text file per monster.
 
 | Problem | Fix |
 | --- | --- |
-| `Install the .NET 8 SDK first.` | Repeat install step 1 and check that `dotnet --version` shows 8.0 |
-| `No game art yet.` | The art is missing; do install step 3 |
+| `Install the .NET 8 SDK first.` | Run `./install.sh` again |
+| `No game art yet.` | The art is missing; run `./install.sh` again |
 | `Port ... is in use` | The game is already running, or another program is using port 7100 or 5080 |
 | The server does not start | Look in `Build/Server/state-dev/console.log` |
 | Nothing changed after an update | Press Cmd+Shift+R in the browser |
