@@ -12,14 +12,14 @@ import { Doors } from "./doors.js";
 import { glintStyle, glintPhase } from "./item-glint.js";
 import { mapAnimation, mapEffectFrame, mapPlacement, tileAnimationFrame } from "./map-effects.js";
 import { worldTextScale } from "./ui-scale.js";
-import { TEXT_SIZE, PLAYER_NAME_SIZE, ITEM_NAME_SIZE, showName, nameTop, nameColour, frameIndex, transitionFrame, hydraOverlay, npcIdleAction, entityDepth, itemDepth, assetScale } from "./entity-presentation.js";
+import { TEXT_SIZE, PLAYER_NAME_SIZE, ITEM_NAME_SIZE, showName, nameText, nameTop, nameColour, frameIndex, transitionFrame, hydraOverlay, npcIdleAction, entityDepth, itemDepth, assetScale } from "./entity-presentation.js";
 import { spellObject, spellObjectFrame, spellObjectEffects, SPELL_OBJECT_SOUNDS } from "./spell-object.js";
 import { objectEffects } from "./object-effect.js";
 import { monsterOverlays } from "./monster-overlay.js";
 import { poisonTint, poisonDots } from "./poison.js";
 import { effectiveSetting, needsDarkness, darknessColour, lightsFor, LIGHT_STOPS,
   LIGHT_SETTING } from "./lighting.js";
-import { createMissile } from "./missile.js";
+import { createMissile, createMonsterMissile } from "./missile.js";
 import { resolveFrames, hasDeclaredAction, animationStep, actionLength, advanceAction,
   liveAction, manualDrawOffset, MOVING_ACTIONS, MOUNT_ACTIONS, REMOVED_ON_HIDE, STONED_ON_HIDE } from "./entity-action.js";
 
@@ -404,9 +404,14 @@ export class World {
   addProjectile(packet, user) {
     const source = packet.Source === user?.ObjectID ? user : this.entities.get(packet.Source);
     const target = packet.Destination === user?.ObjectID ? user : this.entities.get(packet.Destination);
-    const missile = createMissile(packet.Spell, source, target);
+    return this.launch(createMissile(packet.Spell, source, target));
+  }
+  addMonsterProjectile(source, targetID, user) {
+    return this.launch(createMonsterMissile(source, targetID === user?.ObjectID ? user : this.entities.get(targetID)));
+  }
+  launch(missile) {
     if (!missile) return null;
-    this.missiles.push({ id: ++this.effectID, started: performance.now(), ...missile });
+    this.missiles.push({ id: ++this.effectID, started: performance.now() + (missile.delay || 0), ...missile });
     this.manifest(missile.library);
     return missile;
   }
@@ -956,7 +961,7 @@ export class World {
       if (showName(e, this.nameView, hovered)) {
         let label = this.labels.get(e.ObjectID);
         if (!label) {
-          label = new Text({text:e.kind === "monster" ? (e.Name || "").replaceAll("_", "\n") : e.Name || "",
+          label = new Text({text:nameText(e),
             style:{fontFamily:FONT,fontSize:(e.kind === "player" ? PLAYER_NAME_SIZE : e.kind === "item" ? ITEM_NAME_SIZE : TEXT_SIZE) * this.textScale,align:"center",
               fill:nameColour(e),
               stroke:{color:"#000000",width:2}},resolution:2});
@@ -965,7 +970,9 @@ export class World {
         // S.ObjectColourChanged arrives long after the label was made -- a player crosses
         // 200 PK points and goes red where they stand -- so the fill is re-read every frame
         // rather than frozen at creation.
-        const colour = nameColour(e);
+        const colour = nameColour(e), text = nameText(e);
+        // A guild is joined and left while the player stands there, too.
+        if (label.text !== text) label.text = text;
         if (label.style.fill !== colour) label.style.fill = colour;
         label.scale.set(1 / scale);
         label.position.set(x + 25, e.kind === "item" ? y + 26 :
@@ -1047,6 +1054,7 @@ export class World {
       return false;
     });
     for (const missile of this.missiles) {
+      if (now < missile.started) continue;
       const target = missile.targetID === u.ObjectID ? u : this.entities.get(missile.targetID);
       const destination = target ? motionPosition(target, now) : missile.destination;
       const progress = Math.min(1, (now - missile.started) / missile.duration);

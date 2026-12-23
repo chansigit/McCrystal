@@ -15,7 +15,7 @@
 雪球	231		visual:IcePillar，几团冰雪；雪球是 0 攻击的场景物
 雪球1	231		visual:同 雪球
 飞火流星			unresolved
-蝙蝠	19	CaveBat	crystalm2
+蝙蝠	42	BugBat	visual:角蝇（Appr41）放出来的小飞虫，Appr42 与它相邻；crystalm2 的 19 是山洞蝙蝠
 鸡	3	Hen	crystalm2
 人质	140		visual:与练功师同 Appr72，两候选中 140 是人类武士，123 是兽人卫兵
 稻草人	5	Scarecrow	crystalm2
@@ -59,8 +59,8 @@
 骷髅0	22	Skeleton	crystalm2
 骷髅战士	23	BoneFighter	crystalm2
 骷髅战士0	23	BoneFighter	crystalm2
-山洞蝙蝠	203	ValeBat	crystalm2
-山洞蝙蝠0	203	ValeBat	crystalm2
+山洞蝙蝠	19	CaveBat	user:CaveBat 直译就是它，203 是后期的圆身怪
+山洞蝙蝠0	19	CaveBat	user:同 山洞蝙蝠
 食人花	10	CannibalPlant	crystalm2
 骷髅战将	25	BoneWarrior	crystalm2
 骷髅战将0	25	BoneWarrior	crystalm2
@@ -84,14 +84,14 @@
 巨型蠕虫	36	GiantWorm	crystalm2
 巨型蠕虫0	36	GiantWorm	crystalm2
 巨型蠕虫8	36	GiantWorm	crystalm2
-暗黑战士	385	DarkWraith	crystalm2
-暗黑战士0	385	DarkWraith	crystalm2
+暗黑战士	28	Dark	visual:Appr28 紧邻粪虫 29，Dark 28 紧邻 Dung 27；满背尖刺、射刺。crystalm2 的 385 是后期同名怪
+暗黑战士0	28	Dark	visual:同 暗黑战士
 粪虫	27	Dung	crystalm2
 粪虫0	27	Dung	crystalm2
 蜈蚣	37	Centipede	crystalm2
 蜈蚣0	37	Centipede	crystalm2
 蜈蚣8	37	Centipede	crystalm2
-蜜蜂	19		appr:蝙蝠
+蜜蜂	42	BugBat	appr:蝙蝠
 跳跳蜂	35	WhimperingBee	crystalm2
 跳跳蜂0	35	WhimperingBee	crystalm2
 跳跳蜂8	35	WhimperingBee	crystalm2
@@ -317,7 +317,7 @@
 圣域护法	33		appr:沃玛卫士
 圣域教主	34		appr:暗之沃玛教主
 圣域月魔	52	SpiderBat	derived:月魔蜘蛛:weak
-圣域杀手	385		appr:暗黑战士
+圣域杀手	28	Dark	race-appr:暗黑战士
 圣域楔蛾	44	WedgeMoth	derived:楔蛾
 圣域炎兽	79	Shinsu	race-appr:与神兽0 同 Race81/Appr171
 圣域牛魔	94		appr:牛头魔
@@ -331,7 +331,7 @@
 圣域花吻	56	LureSpider	derived:花吻蜘蛛:weak
 圣域蛇王	49		appr:邪恶毒蛇
 圣域蝎卫	75	KingScorpion	derived:虹魔蝎卫:weak
-圣域蝙蝠	203	ValeBat	race-appr:与山洞蝙蝠同 Race81/Appr80
+圣域蝙蝠	19	CaveBat	race-appr:与山洞蝙蝠同 Race81/Appr80
 圣域血魔	60	RedEvilApe	derived:双头血魔:weak
 圣域金刚	59	GrayEvilApe	derived:双头金刚:weak
 圣域钳虫	40	EvilTongs	race-appr:与邪恶钳虫同 Race81/Appr121

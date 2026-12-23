@@ -1339,7 +1339,8 @@ namespace Server.MirObjects
                                     monster.ActionTime = Envir.Time + 1000;
                                     monster.RefreshNameColour(false);
                                 }
-                                else
+                                // A summoned pet was never charmed, so it has no time to run out.
+                                else if (monster.Info.Name != Settings.SkeletonName && monster.Info.Name != Settings.ShinsuName && monster.Info.Name != Settings.AngelName)
                                 {
                                     monster.TameTime = Envir.Time + info.TameTime;
                                 }

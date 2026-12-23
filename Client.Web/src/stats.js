@@ -17,8 +17,8 @@
 //   * awakening bonuses -- Awake.listAwake is a private field (Shared/Data/ItemData.cs:889), so
 //     the gateway's serializer never sees the per-level values behind Awake.GetDC() and friends;
 //     only the Awake.Type survives, which is enough to notice an awakened item and say so.
-//   * guild buffs -- RefreshGuildBuffs reads the guild window's enabled buff list, and this
-//     client has no guild support at all, so S.GuildBuffList never arrives.
+//   * guild buffs -- RefreshGuildBuffs reads the guild window's enabled buff list. 1.76
+//     has none, so this client's guild window neither shows nor activates them.
 
 const f = Math.fround;
 

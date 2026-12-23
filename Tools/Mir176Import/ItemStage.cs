@@ -117,7 +117,7 @@ public static class ItemStage
     /// of 骨玉权杖. The two do share icon numbers, so each entry is the Shape the classic
     /// pack's database gives the weapon with the same icon (WarMageStaff, icon 59, is 22).
     /// Icon 65, 命运之刃, is on nothing there; 24 is the one broad blade no other weapon uses.
-    /// Armour needs no table: its shapes agree wherever the icons do.
+    /// Armour needs no table: its shapes agree. Six of its icons do not (MovedIcons).
     /// </summary>
     private static readonly Dictionary<int, short> HeldArt = new()
     {
@@ -125,6 +125,16 @@ public static class ItemStage
         [40] = 14, [41] = 16, [42] = 17, [43] = 0, [44] = 5, [45] = 15, [46] = 7, [47] = 11, [48] = 19, [49] = 10,
         [50] = 42, [51] = 12, [52] = 23, [53] = 20, [54] = 13, [55] = 21, [56] = 31, [57] = 29, [58] = 30, [59] = 22,
         [65] = 24, [66] = 25, [69] = 26, [70] = 27, [71] = 28,
+    };
+
+    /// <summary>
+    /// The six level-40 suits, whose icons Crystal keeps elsewhere: at 85-90 its Items library has
+    /// a blue robe, a scroll and a flame. 590-592 and 600-602 are the suits CArmour 06-08 draws.
+    /// </summary>
+    private static readonly Dictionary<int, ushort> MovedIcons = new()
+    {
+        [85] = 590, [86] = 591, [87] = 592,   // 天魔神甲, 法神披风, 天尊道袍
+        [88] = 600, [89] = 601, [90] = 602,   // 圣战宝甲, 霓裳羽衣, 天师长袍
     };
 
     /// <summary>
@@ -167,7 +177,7 @@ public static class ItemStage
                 Shape = (short)item.Shape,
                 Weight = (byte)Math.Clamp(item.Weight, 0, 255),
                 Light = Lights.GetValueOrDefault(item.Name),
-                Image = (ushort)Math.Clamp(item.Looks, 0, ushort.MaxValue),
+                Image = MovedIcons.TryGetValue(item.Looks, out var moved) ? moved : (ushort)Math.Clamp(item.Looks, 0, ushort.MaxValue),
                 Durability = (ushort)Math.Clamp(item.DuraMax, 0, ushort.MaxValue),
                 Price = (uint)Math.Max(0, item.Price),
                 RequiredClass = rule.Class,
@@ -189,6 +199,9 @@ public static class ItemStage
                     errors++;
                 }
             }
+
+            // 1.76's charm is Shape 5; HumanObject.GetAmulet burns Shape 0. The powders, 1 and 2, agree.
+            if (rule.Type == ItemType.Amulet && item.Shape == 5) info.Shape = 0;
 
             if (rule.Type == ItemType.Scroll)
             {

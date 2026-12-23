@@ -1,5 +1,6 @@
 // A projectile that flies from the object that fired it to the object it was aimed at.
-// Native has exactly one: FireBounce (Client/MirScenes/GameScene.cs:4689-4717).
+// Native has one that a packet of its own announces, FireBounce (GameScene.cs:4689-4717), and
+// the arrows and spikes monsters let go of during a ranged attack.
 
 // GameScene.Direction16: the angle from source to destination, rotated half a step so a
 // direction covers the 22.5 degrees around its own heading (GameScene.cs:12043-12064).
@@ -27,8 +28,23 @@ const PROJECTILES = {
     sound: 20000 + 34 * 10 + 1, impact: { effect: ["Magic", 570, 10, 600], sound: 20000 + 34 * 10 + 2 } },
 };
 
-export function createMissile(spell, source, target) {
-  const definition = PROJECTILES[spell];
+export function createMissile(spell, source, target) { return fly(PROJECTILES[spell], source, target); }
+
+// The 1.76 monsters with something to throw, by Image (Client/MirObjects/MonsterObject.cs:
+// 2544-2562). It leaves the hand on the fifth frame of the attack, 100 ms a frame.
+const shot = (library, count, sound) =>
+  ({ library: `Monster/${library}`, start: 224, count, interval: 30, skip: 0, blend: false, delay: 400, sound });
+const MONSTER_PROJECTILES = {
+  24: shot("024", 3), // 掷斧骷髅
+  28: shot("028", 3), // 暗黑战士
+  64: shot("064", 1, 64 * 10 + 6), // 祖玛弓箭手
+  92: shot("064", 1, 92 * 10 + 6), // 骷髅弓箭手
+};
+export function createMonsterMissile(source, target) {
+  return source?.kind === "monster" ? fly(MONSTER_PROJECTILES[source.Image], source, target) : null;
+}
+
+function fly(definition, source, target) {
   if (!definition || !source?.Location || !target?.Location) return null;
   const from = { X: source.Location.X, Y: source.Location.Y };
   const to = { X: target.Location.X, Y: target.Location.Y };

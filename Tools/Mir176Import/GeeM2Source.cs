@@ -308,6 +308,8 @@ public sealed class GeeM2Source
     }
 
     public string ScriptDirectory => Path.Combine(root, "Envir", "market_def");
+    /// <summary>Scripts of the NPCs M2 drives itself, named 名字-地图.txt.</summary>
+    public string SpecialScriptDirectory => Path.Combine(root, "Envir", "Npc_def");
 
     public string DropDirectory => Path.Combine(root, "Envir", "MonItems");
 

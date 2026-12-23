@@ -30,6 +30,8 @@ public static class GameSession
         $"^[\\u4e00-\\u9fa5_A-Za-z0-9]{{{Globals.MinCharacterNameLength},{Globals.MaxCharacterNameLength}}}$",
         RegexOptions.Compiled);
 
+    private static readonly Regex GuildName = new("^[\\u4e00-\\u9fa5_A-Za-z0-9]{3,20}\\z", RegexOptions.Compiled);
+
     private static JsonSerializerOptions CreateJson()
     {
         var resolver = new DefaultJsonTypeInfoResolver();
@@ -218,6 +220,12 @@ public static class GameSession
             "MarriageRequest" => typeof(C.MarriageRequest), "MarriageReply" => typeof(C.MarriageReply),
             "DivorceRequest" => typeof(C.DivorceRequest), "DivorceReply" => typeof(C.DivorceReply),
             "ChangeMarriage" => typeof(C.ChangeMarriage),
+            // Guilds. The two names answer a request the King makes.
+            "GuildNameReturn" => typeof(C.GuildNameReturn), "GuildWarReturn" => typeof(C.GuildWarReturn),
+            "GuildInvite" => typeof(C.GuildInvite), "RequestGuildInfo" => typeof(C.RequestGuildInfo),
+            "EditGuildMember" => typeof(C.EditGuildMember), "EditGuildNotice" => typeof(C.EditGuildNotice),
+            "GuildStorageGoldChange" => typeof(C.GuildStorageGoldChange),
+            "GuildStorageItemChange" => typeof(C.GuildStorageItemChange),
             // Refining, and the appraisal that follows it.
             "RefineItem" => typeof(C.RefineItem), "CheckRefine" => typeof(C.CheckRefine),
             "DepositRefineItem" => typeof(C.DepositRefineItem),
@@ -287,6 +295,32 @@ public static class GameSession
             throw new InvalidDataException("Invalid group removal");
         if (packet is C.AddMentor master && !CharacterName.IsMatch(master.Name ?? string.Empty))
             throw new InvalidDataException("Invalid mentor request");
+        // An empty name takes the request back. The server only looks at the length and for a
+        // backslash, and the name goes over every member's head.
+        if (packet is C.GuildNameReturn founded && founded.Name != string.Empty && !GuildName.IsMatch(founded.Name ?? string.Empty))
+            throw new InvalidDataException("Invalid guild name");
+        if (packet is C.GuildWarReturn war && (string.IsNullOrWhiteSpace(war.Name) || war.Name.Length > 20 || war.Name.Any(char.IsControl)))
+            throw new InvalidDataException("Invalid guild name");
+        if (packet is C.RequestGuildInfo { Type: > 1 }) throw new InvalidDataException("Invalid guild request");
+        // 0 invite, 1 kick, 2 change rank, 3 rename a rank, 4 new rank, 5 set one of the eight
+        // options of a rank, whose number and value travel in the two names.
+        if (packet is C.EditGuildMember guildEdit && (guildEdit.Name is null || guildEdit.RankName is null ||
+            guildEdit.RankName.Length > 20 || guildEdit.RankName.Any(char.IsControl) || guildEdit.ChangeType switch
+            {
+                0 or 1 or 2 => !CharacterName.IsMatch(guildEdit.Name),
+                3 => guildEdit.Name.Length != 0 || guildEdit.RankName.Trim().Length < 3 || guildEdit.RankName.Contains('\\'),
+                4 => guildEdit.Name.Length != 0,
+                5 => guildEdit.Name is not ("true" or "false") || guildEdit.RankName.Length != 1 || guildEdit.RankName[0] is < '0' or > '7',
+                _ => true,
+            }))
+            throw new InvalidDataException("Invalid guild edit");
+        if (packet is C.EditGuildNotice guildNotice && (guildNotice.notice is null || guildNotice.notice.Count > 200 ||
+            guildNotice.notice.Any(line => line is null || line.Any(char.IsControl)) || guildNotice.notice.Sum(line => line.Length) > 2000))
+            throw new InvalidDataException("Invalid guild notice");
+        if (packet is C.GuildStorageGoldChange funds && (funds.Type > 1 || funds.Amount == 0))
+            throw new InvalidDataException("Invalid guild gold");
+        if (packet is C.GuildStorageItemChange vault && (vault.Type > 3 || vault.From is < 0 or > 255 || vault.To is < 0 or > 255))
+            throw new InvalidDataException("Invalid guild storage slot");
         // A player's own keys are 1..16, F1..F8 then Ctrl+F1..F8, and 101..156 for this client's
         // other letters and digits; 0 clears the binding. MirConnection.MagicKey routes what is
         // between to a hero this client never spawns.

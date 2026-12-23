@@ -25,7 +25,7 @@ race	89	0	(近战)	crystalm2 6 只
 race	90	7	CaveMaggot	crystalm2:洞蛆,粪虫 ×3
 race	91	10	FlamingWooma	crystalm2:火焰沃玛 ×3；单体法术
 race	92	11	WoomaTaurus	crystalm2:沃玛教主,暗之沃玛教主；同族的 0 出现在沃玛教主9/1 上，是 crystalm2 自己的偏差
-race	93	0	(近战)	无依据：crystalm2 的暗黑战士是后期同名怪（AI 180 SnowWolfKing），不可用。先按普通近战导入
+race	93	0	(近战)	无依据：crystalm2 的暗黑战士是后期同名怪（AI 180 SnowWolfKing），不可用。暴牙蜘蛛按普通近战导入，另外三只见 name
 race	94	26	ShamanZombie	crystalm2:僵尸1,僵尸10
 race	95	24	DigOutZombie	crystalm2:僵尸2,僵尸20
 race	96	25	RevivingZombie	crystalm2 6 只
@@ -57,3 +57,6 @@ name	宝箱5	3	Tree	同 宝箱
 name	宝箱6	3	Tree	同 宝箱
 name	宝箱7	3	Tree	同 宝箱
 name	宝箱8	3	Tree	同 宝箱
+name	暗黑战士	8	AxeSkeleton	原版客户端给 Monster.Dark 单独画了飞刺（与掷斧骷髅同一段代码），所以它是远程怪
+name	暗黑战士0	8	AxeSkeleton	同 暗黑战士
+name	圣域杀手	8	AxeSkeleton	同 暗黑战士

@@ -9,6 +9,12 @@ export function nameTop(y, standingOffset, height, scale, gap = 4) {
 // ItemType 1 to 11: weapon, armour, helmet, necklace, bracelet, ring, amulet, belt, boots, stone.
 export function isEquipment(entity) { return entity.ItemType >= 1 && entity.ItemType <= 11; }
 
+// Native writes a player's guild on the line under the name (PlayerObject.DrawName).
+export function nameText(entity) {
+  const name = entity.Name || "";
+  if (entity.kind === "monster") return name.replaceAll("_", "\n");
+  return entity.kind !== "item" && entity.kind !== "npc" && entity.GuildName ? `${name}\n${entity.GuildName}` : name;
+}
 export function showName(entity, nameView, hovered) {
   if (entity.Hidden) return false;
   if (entity.kind === "item") return isEquipment(entity);

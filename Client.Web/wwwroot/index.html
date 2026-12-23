@@ -201,6 +201,62 @@
       <h2 id="group-invite-name"></h2>
       <div class="dialog-actions"><button id="group-decline" type="button">拒绝</button><button id="group-accept" type="button">接受</button></div>
     </section>
+    <aside id="guild-panel" hidden aria-label="行会">
+      <header><h2 id="guild-title">行会</h2><button id="guild-close" class="icon" title="关闭行会" aria-label="关闭行会"><i data-lucide="x"></i></button></header>
+      <div id="guild-none">
+        <p>你还没有行会。</p>
+        <p>自己建：22 级以上，带 100 万金币和一个沃玛号角（沃玛教主掉），去比奇城皇宫找国王。</p>
+        <p>加入别人的：先点下面的按钮打开行会邀请，结果会写在聊天里，再让对方邀请你。</p>
+        <div class="group-actions"><button id="guild-allow" type="button">切换行会邀请</button></div>
+      </div>
+      <div id="guild-body" hidden>
+        <p id="guild-summary"></p>
+        <div class="group-actions" role="group" aria-label="行会页面">
+          <button id="guild-tab-notice" type="button">公告</button>
+          <button id="guild-tab-members" type="button">成员</button>
+          <button id="guild-tab-ranks" type="button">职位</button>
+          <button id="guild-tab-storage" type="button">仓库</button>
+        </div>
+        <section id="guild-notice" aria-label="行会公告">
+          <textarea id="guild-notice-text" rows="10" maxlength="2000" spellcheck="false" aria-label="行会公告"></textarea>
+          <div class="group-actions"><button id="guild-notice-save" type="button">保存公告</button></div>
+          <p>聊天时以 !~ 开头，就只有行会里的人看得到。</p>
+        </section>
+        <section id="guild-members" hidden aria-label="行会成员">
+          <div id="guild-invite-row" class="group-actions">
+            <input id="guild-member-name" maxlength="15" placeholder="角色名" autocomplete="off" spellcheck="false" aria-label="邀请加入行会的角色名" />
+            <button id="guild-add" type="button">邀请</button>
+          </div>
+          <div id="guild-member-list"></div>
+          <div class="group-actions"><button id="guild-leave" class="danger" type="button">退出行会</button></div>
+        </section>
+        <section id="guild-ranks" hidden aria-label="行会职位">
+          <div id="guild-rank-list"></div>
+          <div class="group-actions"><button id="guild-rank-add" type="button">新增职位</button></div>
+        </section>
+        <section id="guild-storage" hidden aria-label="行会仓库">
+          <div class="group-actions">
+            <input id="guild-gold" type="number" min="1" placeholder="金币" aria-label="存取行会资金的金币数" />
+            <button id="guild-deposit" type="button">存入资金</button>
+            <button id="guild-withdraw" type="button">取出资金</button>
+          </div>
+          <p>存取都要在安全区。点物品就能存入或取出。</p>
+          <h3>行会仓库</h3><div id="guild-item-grid"></div>
+          <h3>背包</h3><div id="guild-bag-grid"></div>
+        </section>
+      </div>
+      <p id="guild-status" role="status"></p>
+    </aside>
+    <section id="guild-invite" hidden role="alertdialog" aria-labelledby="guild-invite-name">
+      <h2 id="guild-invite-name"></h2>
+      <div class="dialog-actions"><button id="guild-decline" type="button">拒绝</button><button id="guild-accept" type="button">接受</button></div>
+    </section>
+    <form id="guild-name-form" hidden role="dialog" aria-labelledby="guild-name-title">
+      <h2 id="guild-name-title"></h2>
+      <input id="guild-name-input" maxlength="20" autocomplete="off" spellcheck="false" aria-labelledby="guild-name-title" />
+      <p id="guild-name-hint" role="status"></p>
+      <div class="dialog-actions"><button id="guild-name-cancel" type="button">取消</button><button type="submit">确定</button></div>
+    </form>
     <aside id="relation-panel" hidden aria-label="师徒与婚姻">
       <header><h2>师徒与婚姻</h2><button id="relation-close" class="icon" title="关闭" aria-label="关闭师徒与婚姻"><i data-lucide="x"></i></button></header>
       <h3>师徒</h3>
@@ -333,6 +389,7 @@
         <button id="open-equipment" class="icon" title="装备" aria-label="装备"><i data-lucide="shirt"></i></button>
         <button id="open-skills" class="icon" title="技能" aria-label="技能"><i data-lucide="wand-sparkles"></i></button>
         <button id="open-group" class="icon" title="队伍" aria-label="队伍"><i data-lucide="users"></i></button>
+        <button id="open-guild" class="icon" title="行会" aria-label="行会"><i data-lucide="shield"></i></button>
         <button id="open-relations" class="icon" title="师徒与婚姻" aria-label="师徒与婚姻"><i data-lucide="heart-handshake"></i></button>
         <button id="start-trade" class="icon" title="与面前的人交易" aria-label="与面前的人交易"><i data-lucide="handshake"></i></button>
         <button id="inspect-player" class="icon" title="查看面前的人" aria-label="查看面前的人"><i data-lucide="search"></i></button>

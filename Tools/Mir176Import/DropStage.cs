@@ -21,6 +21,14 @@ public static class DropStage
 
     public sealed record Result(List<Script> Files, string Report, int Errors);
 
+    // Level-50 kings 1.76 left without a table. They carry a sibling's, by the player's choice,
+    // and not because the source says so.
+    private const string BorrowedFrom = "红蛇王";
+    private static readonly HashSet<string> Borrowers = new(StringComparer.Ordinal)
+    {
+        "蛤蟆王", "蝎子王", "蜈蚣王", "虎蛇王", "楔蛾王", "雪人王", "雪蚕王", "电僵王", "电僵王8", "多钩猫王8",
+    };
+
     public static Result Convert(string dropDirectory, List<MonsterInfo> monsters, List<ItemInfo> items)
     {
         var report = new StringBuilder();
@@ -84,6 +92,9 @@ public static class DropStage
                 body.AppendLine($"{f[0]} {item}");
             }
 
+            // 电僵王8 has a file with nothing in it.
+            if (body.ToString().Trim().Length == 0 && Borrowers.Contains(monster)) continue;
+
             withDrops.Add(monster);
             files.Add(new Script($"{monster}.txt", body.ToString().TrimEnd() + Environment.NewLine));
         }
@@ -93,6 +104,11 @@ public static class DropStage
         // them is rewritten by its own server on first start and never matches what was
         // committed. Writing the placeholder here keeps the pack the authority.
         var withoutDrops = monsters.Where(m => !withDrops.Contains(m.Name)).Select(m => m.Name).ToList();
+        string borrowed = files.FirstOrDefault(f => f.Path == BorrowedFrom + ".txt")?.Text;
+        var borrowers = borrowed == null ? [] : withoutDrops.Where(Borrowers.Contains).ToList();
+        foreach (var name in borrowers)
+            files.Add(new Script($"{name}.txt", $";1.76 没有这只怪的爆率表，照抄{BorrowedFrom}" + Environment.NewLine + borrowed));
+        withoutDrops.RemoveAll(borrowers.Contains);
         foreach (var name in withoutDrops)
             files.Add(new Script($"{name}.txt", ";1.76 的 Envir/MonItems 里没有这只怪的爆率表" + Environment.NewLine));
 
@@ -102,6 +118,8 @@ public static class DropStage
             $"{unparsed} 行格式读不懂。");
         report.AppendLine($"另有 {withoutDrops.Count} 只怪 1.76 就没给爆率表（守卫、城门、活动怪居多），" +
             $"写成空表占位；{orphanFiles.Count} 张源表没有对应的怪，跳过。");
+        if (borrowers.Count > 0)
+            report.AppendLine($"{borrowers.Count} 只怪原本没有爆率表，照抄了{BorrowedFrom}的：{string.Join('、', borrowers)}。");
         report.AppendLine();
         if (unknownItems.Count > 0)
         {
