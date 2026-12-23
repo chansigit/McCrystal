@@ -127,6 +127,17 @@ public static class ItemStage
         [65] = 24, [66] = 25, [69] = 26, [70] = 27, [71] = 28,
     };
 
+    /// <summary>
+    /// What a scroll or an oil does, by name. Both engines number these in Shape and the numbers
+    /// differ (PlayerObject.UseItem): copied, 祝福油 repaired the weapon and 回城卷 was the oil
+    /// that blesses or curses it. The six 神水 have no counterpart and are left alone.
+    /// </summary>
+    private static readonly Dictionary<string, short> ScrollEffects = new()
+    {
+        ["地牢逃脱卷"] = 0, ["回城卷"] = 1, ["随机传送卷"] = 2, ["祝福油"] = 3,
+        ["修复油"] = 4, ["战神油"] = 5, ["行会回城卷"] = 11, ["彩票"] = 12,
+    };
+
     public static Result Convert(List<Item> source, List<Magic> magics)
     {
         var report = new StringBuilder();
@@ -175,6 +186,16 @@ public static class ItemStage
                 else
                 {
                     notes.Add($"ERROR  {item.Name}: icon {item.Looks} has no held art");
+                    errors++;
+                }
+            }
+
+            if (rule.Type == ItemType.Scroll)
+            {
+                if (ScrollEffects.TryGetValue(item.Name, out var effect)) info.Shape = effect;
+                else if (!item.Name.EndsWith("神水"))
+                {
+                    notes.Add($"ERROR  {item.Name}: a scroll with no known effect");
                     errors++;
                 }
             }
