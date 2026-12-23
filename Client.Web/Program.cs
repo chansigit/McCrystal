@@ -1,6 +1,8 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.WebSockets;
 using Crystal.Web;
+using Microsoft.AspNetCore.ResponseCompression;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:5080");
@@ -42,6 +44,15 @@ if (string.IsNullOrWhiteSpace(mapRoot) && !string.IsNullOrWhiteSpace(packPath))
 }
 builder.Services.AddSingleton(new GameAssets(Path.Combine(root, "Build/Client/Debug"),
     string.IsNullOrWhiteSpace(mapRoot) ? null : Path.GetFullPath(mapRoot)));
+// A map is up to 27 MB of JSON and shrinks some twentyfold: ten seconds or more saved on a line
+// across the world. Fastest, because on this machine the time spent compressing is all there is.
+builder.Services.AddResponseCompression(options =>
+{
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
 var app = builder.Build();
 Packet.IsServer = false;
 app.Use(async (context, next) =>
@@ -57,6 +68,7 @@ app.Use(async (context, next) =>
     context.Response.Headers["Content-Security-Policy"] = "frame-ancestors 'none'";
     await next();
 });
+app.UseResponseCompression();
 app.UseDefaultFiles();
 // The bundle and the page that loads it are rebuilt constantly and share one filename, so
 // without this the browser keeps running whichever build it happened to cache and the fix
