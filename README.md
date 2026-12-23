@@ -73,6 +73,7 @@ Type `@LOGIN` in chat, then enter the GM password. It is `GMPassword` in `Packs/
 | `@MOB 祖玛教主 1` | Spawn monsters next to you |
 | `@MAPMOVE 0 289 618` | Go to a map and position; without a position you land at random |
 | `@GIVESKILL ThunderBolt 3` | Learn a skill by its English name, up to level 3 |
+| `@LIGHT Day` | Fix the time of day: `Day`, `Night`, `Dawn`, `Evening`, or `Normal` to follow the clock |
 | `@SUPERMAN` | Turn invincibility on or off |
 | `@GAMEMASTER` | Turn GM mode on or off; while it is on, monsters won't attack you first |
 
@@ -89,6 +90,8 @@ Settings are in `Packs/mir-176/Configs/Setup.ini`. Restart the server after chan
 | `ExpRate` | Experience multiplier | 100 |
 | `DropRate` | Drop rate multiplier | 10 |
 | `InstantRun` | Run at once, without a walking step first | True |
+| `AutoPickupGold` | Pick up gold by walking over it | True |
+| `FixedLight` | Time of day to keep; `Normal` lets day and night change | Day |
 
 > The two multipliers are set high for quick solo play. Set both to 1 for the original pace.
 

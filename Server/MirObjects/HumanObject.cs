@@ -2502,6 +2502,7 @@ namespace Server.MirObjects
             Enqueue(new S.UserLocation { Direction = Direction, Location = CurrentLocation });
             Broadcast(new S.ObjectWalk { ObjectID = ObjectID, Direction = Direction, Location = CurrentLocation });
             GetPlayerLocation();
+            SteppedOn(CurrentLocation);
 
             cell = CurrentMap.GetCell(CurrentLocation);
 
@@ -2631,6 +2632,8 @@ namespace Server.MirObjects
             }
 
             GetPlayerLocation();
+            for (int j = 1; j <= steps; j++)
+                SteppedOn(Functions.PointMove(OldLocation, dir, j));
 
             for (int j = 1; j <= steps; j++)
             {
@@ -2650,6 +2653,10 @@ namespace Server.MirObjects
             return true;
         }
         protected virtual void Moved()
+        {
+        }
+        /// <summary>Called for every cell a step or a run passes over, after the move.</summary>
+        protected virtual void SteppedOn(Point location)
         {
         }
         public override int Pushed(MapObject pusher, MirDirection dir, int distance)
@@ -7052,21 +7059,39 @@ namespace Server.MirObjects
             Enqueue(new S.MagicLeveled { ObjectID = ObjectID, Spell = magic.Spell, Level = magic.Level, Experience = magic.Experience });
 
         }
-        /// <summary>Where 瞬息移动 lands: 3, 5, 7 or 9 cells ahead by level, over whoever stands between.</summary>
+        /// <summary>Where 瞬息移动 lands: 3, 5, 7 or 9 cells ahead by level, past whoever stands between and around walls.</summary>
         private Point? TeleportLanding(MirDirection dir, int level) =>
             LandingCell(CurrentLocation, dir, 3 + level * 2,
                 cell => CurrentMap.ValidPoint(cell) && CurrentMap.CheckDoorOpen(cell),
                 cell => CurrentMap.GetCell(cell).Objects?.Any(ob => ob.Blocking) != true);
 
-        /// <summary>The farthest free cell in a line that stops at the first closed one; null when there is none.</summary>
+        /// <summary>
+        /// The free cell nearest the one <paramref name="steps"/> ahead that can be walked to in at most
+        /// twice as many steps, so a wall is gone around but never through; null when none is nearer than here.
+        /// </summary>
         public static Point? LandingCell(Point from, MirDirection dir, int steps, Func<Point, bool> open, Func<Point, bool> free)
         {
+            Point target = Functions.PointMove(from, dir, steps);
+            int Distance(Point cell) => (cell.X - target.X) * (cell.X - target.X) + (cell.Y - target.Y) * (cell.Y - target.Y);
+
             Point? landing = null;
-            for (int i = 1; i <= steps; i++)
+            int nearest = Distance(from);
+            var seen = new HashSet<Point> { from };
+            var reached = new List<Point> { from };
+            for (int walked = 1; walked <= steps * 2 && nearest > 0 && reached.Count > 0; walked++)
             {
-                Point cell = Functions.PointMove(from, dir, i);
-                if (!open(cell)) break;
-                if (free(cell)) landing = cell;
+                var next = new List<Point>();
+                foreach (Point cell in reached)
+                    for (int i = 0; i < 8; i++)
+                    {
+                        Point step = Functions.PointMove(cell, (MirDirection)i, 1);
+                        if (!seen.Add(step) || !open(step)) continue;
+                        next.Add(step);
+                        if (Distance(step) >= nearest || !free(step)) continue;
+                        nearest = Distance(step);
+                        landing = step;
+                    }
+                reached = next;
             }
             return landing;
         }

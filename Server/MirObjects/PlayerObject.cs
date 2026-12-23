@@ -2758,6 +2758,19 @@ namespace Server.MirObjects
                         ReceiveChat(GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.TheTimeIs), Envir.Now.ToString("hh:mm tt")), ChatType.System);
                         break;
 
+                    case "LIGHT": // Dawn, Day, Evening or Night to stay; Normal to follow the clock
+                        if (!IsGM && !Settings.TestServer) return;
+
+                        if (parts.Length < 2 || !Enum.TryParse(parts[1], true, out LightSetting setting) || !Enum.IsDefined(setting))
+                        {
+                            ReceiveChat("@LIGHT Day | Night | Dawn | Evening | Normal", ChatType.System);
+                            return;
+                        }
+
+                        Settings.FixedLight = setting; // Envir.AdjustLights tells everyone on its next pass
+                        ReceiveChat($"Light: {setting}", ChatType.System);
+                        break;
+
                     case "ROLL":
                         int diceNum = Envir.Random.Next(5) + 1;
 
@@ -7563,6 +7576,28 @@ namespace Server.MirObjects
             if (!ob.Drop(5)) return;
             Account.Gold -= gold;
             Enqueue(new S.LoseGold { Gold = gold });
+        }
+        /// <summary>Takes the gold that lies on a cell walked over; items still wait for PickUp.</summary>
+        protected override void SteppedOn(Point location)
+        {
+            if (!Settings.AutoPickupGold || Settings.SimulationEnabled || Dead) return;
+
+            var objects = CurrentMap.GetCell(location).Objects;
+            if (objects == null) return;
+
+            for (int i = objects.Count - 1; i >= 0; i--)
+            {
+                if (objects[i] is not ItemObject { Item: null } gold) continue;
+                if (gold.Owner != null && gold.Owner != this && !IsGroupMember(gold.Owner)) continue;
+                if (!CanGainGold(gold.Gold)) continue;
+
+                GainGold(gold.Gold);
+                CurrentMap.RemoveObject(gold);
+                gold.Despawn();
+                // Despawning may let the cell go of its list when nothing is left in it.
+                if ((objects = CurrentMap.GetCell(location).Objects) == null) return;
+                i = Math.Min(i, objects.Count);
+            }
         }
         public void PickUp()
         {
