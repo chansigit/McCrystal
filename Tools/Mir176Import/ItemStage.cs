@@ -200,6 +200,9 @@ public static class ItemStage
                 }
             }
 
+            // 1.76's charm is Shape 5; HumanObject.GetAmulet burns Shape 0. The powders, 1 and 2, agree.
+            if (rule.Type == ItemType.Amulet && item.Shape == 5) info.Shape = 0;
+
             if (rule.Type == ItemType.Scroll)
             {
                 if (ScrollEffects.TryGetValue(item.Name, out var effect)) info.Shape = effect;
