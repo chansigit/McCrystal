@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { castAim, castError, manaCost, skillModes, keyName, slotForKey, SKILL_KEYS } from "./skills.js";
+import { castAim, isAttack, castError, manaCost, skillModes, keyName, slotForKey, ALL_KEYS } from "./skills.js";
 
 const fireball = { Spell: 31, BaseCost: 5, LevelCost: 2, Level: 3, Range: 8 };
 const user = () => ({ ObjectID: 1, MP: 100, Location: { X: 10, Y: 10 }, Magics: [fireball] });
@@ -57,8 +57,17 @@ test("a slot answers to its letter and to its function key", () => {
     assert.equal(slotForKey({ code: key, metaKey: true }), 0); // Command+R still reloads
     assert.equal(slotForKey({ code: key, ctrlKey: true }), 0);
   }
-  // Letters that already mean something else must never become a slot.
-  for (const taken of "WASDICKMH") assert.ok(!SKILL_KEYS.includes(taken), taken);
+  // Every letter and digit, with and without Shift, is a key of its own that says its name.
+  const seen = new Set();
+  for (const c of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") for (const shiftKey of [false, true]) {
+    const slot = slotForKey({ code: (/\d/.test(c) ? "Digit" : "Key") + c, shiftKey });
+    assert.equal(keyName(slot), (shiftKey ? "⇧" : "") + c);
+    seen.add(slot);
+  }
+  assert.equal(seen.size, 72);
+  assert.deepEqual([...seen].sort((a, b) => a - b), ALL_KEYS);
+  assert.equal(slotForKey({ code: "Numpad1" }), slotForKey({ code: "Digit1" }));
+  assert.equal(slotForKey({ code: "Enter" }), 0);
 });
 
 test("a skill key aims at what the pointer is on", () => {
@@ -68,7 +77,14 @@ test("a skill key aims at what the pointer is on", () => {
   assert.equal(castAim(36, user, null, cell, null), null);
   assert.equal(castAim(36, user, null, cell, wolf).target, wolf);
   assert.equal(castAim(36, user, null, cell, { ...wolf, Dead: true }), null);
-  assert.deepEqual(castAim(39, user, null, cell, wolf), { target: null, point: cell });
+  assert.deepEqual(castAim(39, user, null, cell, null), { target: null, point: cell });
+  // Locked: area attacks follow it, a blink does not, and pointing at another monster wins.
+  assert.equal(castAim(39, user, null, cell, wolf).target, wolf);
+  assert.deepEqual(castAim(37, user, null, cell, wolf), { target: null, point: cell });
+  const deer = { ObjectID: 3, kind: "monster", Location: { X: 1, Y: 1 } };
+  assert.equal(castAim(36, user, deer, cell, wolf).target, deer);
+  assert.equal(castAim(36, user, { ObjectID: 4, kind: "player", Location: cell }, cell, wolf).target, wolf);
+  assert.ok(isAttack(46) && !isAttack(37) && !isAttack(61));
   assert.equal(castAim(61, user, null, cell, wolf).target, user);
   assert.equal(castAim(43, user, wolf, cell, null).target, user);
 });

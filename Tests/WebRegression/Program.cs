@@ -138,6 +138,9 @@ Reject("""{"type":"ChangeAMode","data":{"Mode":6}}""", "Unknown attack mode reje
         "A skill hotkey assignment reaches the server");
 }
 Reject("""{"type":"MagicKey","data":{"Spell":1,"Key":17,"OldKey":0}}""", "A hero skill key is rejected");
+Reject("""{"type":"MagicKey","data":{"Spell":1,"Key":157,"OldKey":0}}""", "A key past the last letter and digit is rejected");
+Check(((ClientPackets.MagicKey)Packet.ReceivePacket(Parse("""{"type":"MagicKey","data":{"Spell":1,"Key":156,"OldKey":101}}""").GetPacketBytes().ToArray(), out _)).Key == 156,
+    "A letter or digit skill key reaches the server");
 Reject("""{"type":"MagicKey","data":{"Spell":0,"Key":1,"OldKey":0}}""", "A keyed non-spell is rejected");
 var pricedInfo = new ItemInfo { Index = 99, Price = 1000, Durability = 10000 };
 var pricedItem = new UserItem(pricedInfo) { UniqueID = 45, Count = 7, MaxDura = 9000, CurrentDura = 5000 };

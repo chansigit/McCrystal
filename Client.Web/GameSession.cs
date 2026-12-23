@@ -286,10 +286,11 @@ public static class GameSession
             throw new InvalidDataException("Invalid group removal");
         if (packet is C.AddMentor master && !CharacterName.IsMatch(master.Name ?? string.Empty))
             throw new InvalidDataException("Invalid mentor request");
-        // A player's own keys are 1..16, F1..F8 then Ctrl+F1..F8; 0 clears the binding.
-        // MirConnection.MagicKey routes anything above 16 to a hero this client never
-        // spawns (Server/MirNetwork/MirConnection.cs:1543-1553).
-        if (packet is C.MagicKey magicKey && (magicKey.Key > 16 || magicKey.OldKey > 16 ||
+        // A player's own keys are 1..16, F1..F8 then Ctrl+F1..F8, and 101..156 for this client's
+        // other letters and digits; 0 clears the binding. MirConnection.MagicKey routes what is
+        // between to a hero this client never spawns.
+        if (packet is C.MagicKey magicKey && (magicKey.Key is > 16 and < 101 or > 156 ||
+            magicKey.OldKey is > 16 and < 101 or > 156 ||
             !Enum.IsDefined(magicKey.Spell) || magicKey.Spell == Spell.None))
             throw new InvalidDataException("Invalid skill key");
         if (packet is C.NPCConfirmInput input && (input.NPCID == 0 || string.IsNullOrEmpty(input.PageName) ||

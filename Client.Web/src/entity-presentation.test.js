@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TEXT_SIZE, PLAYER_NAME_SIZE, showName, nameTop, frameIndex, transitionFrame, hydraOverlay, goldImage, npcIdleAction, beginAttackAnimation, entityDepth, assetScale, nameColour } from "./entity-presentation.js";
+import { TEXT_SIZE, PLAYER_NAME_SIZE, showName, nameTop, frameIndex, transitionFrame, hydraOverlay, goldImage, npcIdleAction, beginAttackAnimation, entityDepth, itemDepth, assetScale, nameColour } from "./entity-presentation.js";
 
 test("names clear tall sprites and keep a screen-space gap", () => {
   assert.ok(PLAYER_NAME_SIZE > TEXT_SIZE);
@@ -89,4 +89,12 @@ test("a name's colour is the server's when it has something to say", () => {
   assert.equal(nameColour({ kind: "npc" }), "#a5e7d0");
   assert.equal(nameColour({ kind: "player", NameColour: {} }), "#f1f3e1",
     "an empty object is what a colour used to arrive as; it must not reach the renderer");
+});
+
+test("loot draws over the corpse covering it and nothing else", () => {
+  const corpse = { x: 0, y: 0, width: 60, height: 40, z: 100.1 };
+  assert.ok(itemDepth(100, { x: 30, y: 20 }, [corpse]) > corpse.z);
+  assert.ok(itemDepth(100, { x: 30, y: 20 }, [corpse]) < 100.2, "still under the living on its row");
+  assert.equal(itemDepth(100, { x: 300, y: 20 }, [corpse]), 100);
+  assert.equal(itemDepth(140, { x: 30, y: 20 }, [corpse]), 140);
 });

@@ -178,7 +178,9 @@ const world = new World($("game"), (point, entity, running, forced, harvesting) 
   state.pickupTarget = false;
 });
 const skills = new Skills(() => state.user, send, world, () => {
-  cancelAttack(); state.path = []; world.runPointer = null;
+  // A button still held goes on walking or running once the cast is over.
+  const walk = world.walkPointer;
+  cancelAttack(); state.path = []; world.walkPointer = walk;
 }, (delay) => { state.nextMove = performance.now() + delay; state.nextAttack = state.nextMove; });
 // 攻杀剑术, 刺杀剑术, 半月弯刀 and 烈火剑法. None of the four is a cast: they ride on the next
 // swing, which is why they were the only 1.76 skills with no way into this client at all.
@@ -584,7 +586,12 @@ function receive(type, p) {
       moveObject(state.user, p);
       if (state.pending && old.X === p.Location.X && old.Y === p.Location.Y) {
         if (state.pendingRun) {
-          state.runBlockedUntil = performance.now() + 2500;
+          // HumanObject.CanRun: nobody runs with more in the bag than they can carry.
+          const load = characterStats.summary();
+          if (load && load.current > load.capacity) skills.status("背包超重，跑不动");
+          // A server without InstantRun wants one walked step first; learn that and go on.
+          if (state.runFromStill && !state.needsRunUp) state.needsRunUp = true;
+          else state.runBlockedUntil = performance.now() + 2500;
           state.path = state.mapReady && state.destination ? world.path(state.destination) : [];
         } else state.path = [];
       } else if (old.X !== p.Location.X || old.Y !== p.Location.Y) {
@@ -1314,6 +1321,8 @@ nameToggle.onclick = () => {
 };
 $("chat-form").onsubmit = (e) => {
   e.preventDefault();
+  // Enter on an empty line goes back to the game, as it came from there.
+  if (!$("chat").value.trim()) { $("chat").value = ""; $("chat").blur(); return; }
   try {
     const command = chatCommand($("chat").value, state.inWorld && state.ready && state.socket?.readyState === WebSocket.OPEN);
     if (!command) return;
@@ -1343,6 +1352,8 @@ applyUiScale();
 for (const id of ["skills-panel", "inventory", "equipment", "map-panel", "npc-panel", "trade-window", "refine-panel",
   "group-panel", "relation-panel", "inspect-panel"]) makeDraggable($(id));
 const keys = new Set();
+// The skill key being held, by its physical key: letting go of Shift first changes e.key.
+let heldSkill = null;
 window.addEventListener("keydown", (e) => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) || !state.inWorld)
     return;
@@ -1361,9 +1372,10 @@ window.addEventListener("keydown", (e) => {
     world.attackInput.pointer = pointer; world.attackInput.held = held; world.attackInput.shift = shift; world.attackInput.alt = alt;
   }
   const slot = slotForKey(e);
-  if (slot) {
+  // A skill put on I, C, K, M or a digit takes that key over from the panel or the belt.
+  if (slot && (e.repeat ? heldSkill?.code === e.code : skills.hotkey(slot))) {
     e.preventDefault();
-    if (!e.repeat) skills.hotkey(slot);
+    if (!e.repeat) heldSkill = { code: e.code, slot };
     return;
   }
   if (
@@ -1372,10 +1384,6 @@ window.addEventListener("keydown", (e) => {
       "arrowdown",
       "arrowleft",
       "arrowright",
-      "w",
-      "a",
-      "s",
-      "d",
       "shift",
       " ",
     ].includes(key)
@@ -1383,7 +1391,7 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     keys.add(key);
   }
-  if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) { cancelAttack(); skills.cancel(); }
+  if (["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) { cancelAttack(); skills.cancel(); }
   if (key === " ") queueAttack();
   if (key === "i") $("open-inventory").click();
   if (key === "c") $("open-equipment").click();
@@ -1401,7 +1409,7 @@ window.addEventListener("keydown", (e) => {
   if (key === "escape") {
     world.minimap.panel.hidden = true;
     npc.close();
-    skills.cancel(); $("skills-panel").hidden = true;
+    skills.cancel(); skills.unlock(); $("skills-panel").hidden = true;
     cancelAttack();
     world.runPointer = null;
     state.path = [];
@@ -1413,6 +1421,8 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => {
   keys.delete(e.key.toLowerCase());
+  // macOS sends no keyup for a letter released while Cmd is down.
+  if (e.code === heldSkill?.code || e.key === "Meta") heldSkill = null;
   if (e.key === "Shift") world.attackInput.shift = false;
   if (e.key === "Alt") world.attackInput.alt = false;
 });
@@ -1420,7 +1430,7 @@ window.addEventListener("focusin", (e) => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) {
     skills.cancel();
     cancelAttack();
-    keys.clear();
+    keys.clear(); heldSkill = null;
     state.path = [];
     world.runPointer = null;
   }
@@ -1428,7 +1438,7 @@ window.addEventListener("focusin", (e) => {
 window.addEventListener("blur", () => {
   skills.cancel();
   cancelAttack();
-  keys.clear();
+  keys.clear(); heldSkill = null;
   state.path = [];
 });
 setInterval(() => {
@@ -1447,11 +1457,11 @@ setInterval(() => {
   )
     return;
   let dx =
-      Number(keys.has("d") || keys.has("arrowright")) -
-      Number(keys.has("a") || keys.has("arrowleft")),
+      Number(keys.has("arrowright")) -
+      Number(keys.has("arrowleft")),
     dy =
-      Number(keys.has("s") || keys.has("arrowdown")) -
-      Number(keys.has("w") || keys.has("arrowup"));
+      Number(keys.has("arrowdown")) -
+      Number(keys.has("arrowup"));
   let target;
   let running = state.running;
   if (world.attackInput.harvestTarget) {
@@ -1466,6 +1476,7 @@ setInterval(() => {
     attack(directionTo(state.user.Location, point));
     return;
   }
+  if (heldSkill) skills.repeat(heldSkill.slot);
   if (skills.process()) return;
   if (state.attackTarget != null) {
     const enemy = world.entities.get(state.attackTarget);
@@ -1537,7 +1548,8 @@ setInterval(() => {
   // S.InTrapRock, so a client that keeps asking looks broken rather than trapped.
   if (state.trapped) { state.path = []; state.destination = null; return; }
   const now = performance.now();
-  const canRun = running && state.lastMovedAt > 0 && now - state.lastMovedAt < 1000 &&
+  const still = !(state.lastMovedAt > 0 && now - state.lastMovedAt < 700);
+  const canRun = running && !(still && state.needsRunUp) &&
     now >= (state.runBlockedUntil || 0) && state.user.HP >= 10;
   let steps = movementLength(state.user.Location, state.path, canRun,
     state.user.RidingMount || (state.user.Sprint && !state.user.Sneaking) ? 3 : 2);
@@ -1551,6 +1563,7 @@ setInterval(() => {
   state.path.splice(0, steps);
   if (dx || dy) state.path = [];
   state.pendingRun = steps > 1;
+  state.runFromStill = still;
   send(state.pendingRun ? "Run" : "Walk", { Direction: direction });
   state.pending = true;
   const moveToken = Symbol();

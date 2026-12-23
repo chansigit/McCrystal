@@ -17,22 +17,30 @@ export function manaCost(magic) { return magic.BaseCost + magic.Level * magic.Le
 
 // UserMagic.Key: 1..8 are native's F1..F8 and 9..16 its Ctrl+F1..F8, the two rows
 // AssignKeyPanel offers (Client/MirScenes/Dialogs/MainDialogs.cs:3313-3330). 0 is unbound.
-// A Mac needs Fn for those, so each slot also answers to a letter beside WASD, the second row
-// with Shift. The function keys keep working; the wire only ever carries the slot number.
+// A Mac needs Fn for those, so each also answers to a letter, the second row with Shift. Every
+// other letter and digit has a number of its own from 101, and with Shift from 129; 17 to 100 are
+// a hero's. The function keys keep working.
 export const SKILL_KEYS = ["Q", "E", "R", "T", "F", "G", "Z", "X"];
+export const MORE_KEYS = [..."1234567890WYUIOPASDHJKLCVBNM"];
+const MORE = 101;
+export const ALL_KEYS = [...Array(16).keys()].map((i) => i + 1)
+  .concat([...Array(MORE_KEYS.length * 2).keys()].map((i) => i + MORE));
 export function slotForKey(event) {
   if (event.metaKey || event.altKey) return 0;
   const f = /^F([1-8])$/.exec(event.code || event.key || "");
   if (f) return Number(f[1]) + (event.ctrlKey || event.shiftKey ? 8 : 0);
   if (event.ctrlKey) return 0;
   // The physical key, so neither Caps Lock, Shift nor a Chinese input method changes it.
-  const letter = /^Key([A-Z])$/.exec(event.code || "");
-  const index = letter ? SKILL_KEYS.indexOf(letter[1]) : -1;
-  return index < 0 ? 0 : index + 1 + (event.shiftKey ? 8 : 0);
+  const name = /^(?:Key|Digit|Numpad)([A-Z0-9])$/.exec(event.code || "")?.[1];
+  if (!name) return 0;
+  const first = SKILL_KEYS.indexOf(name);
+  if (first >= 0) return first + 1 + (event.shiftKey ? 8 : 0);
+  return MORE + MORE_KEYS.indexOf(name) + (event.shiftKey ? MORE_KEYS.length : 0);
 }
 export function keyName(key) {
-  if (!Number.isInteger(key) || key < 1 || key > 16) return "";
-  return key <= 8 ? SKILL_KEYS[key - 1] : `⇧${SKILL_KEYS[key - 9]}`;
+  if (!ALL_KEYS.includes(key)) return "";
+  const [keys, index] = key <= 16 ? [SKILL_KEYS, key - 1] : [MORE_KEYS, key - MORE];
+  return index < keys.length ? keys[index] : `⇧${keys[index - keys.length]}`;
 }
 export function castError(user, magic, target, location, now, readyAt = 0) {
   if (!user || user.Dead) return "当前无法施法";
@@ -48,16 +56,23 @@ export function castError(user, magic, target, location, now, readyAt = 0) {
 }
 // Help goes to the caster when the pointer is on nobody.
 const HELPFUL = new Set([61, 74, 77, 84, 85]);
+// Ground spells that hurt: 地狱火, 爆裂火焰, 火墙, 疾光电影, 冰咆哮 and their later kin. A dash, a
+// blink and the group blessings go where the pointer is and never lock.
+const AREA_ATTACKS = new Set([35, 38, 39, 40, 46, 50, 52, 83]);
+export function isAttack(spell) { return skillModes.get(spell) === "target" || AREA_ATTACKS.has(spell); }
 /// <summary>Who and where a spell goes, from what the pointer is on; null when it has no aim.</summary>
-// `last` is the monster aimed at before, which native keeps as MagicObject.
-export function castAim(spell, user, hovered, cell, last) {
+// `locked` is the monster attacked before, which native keeps as MagicObject. Native only
+// lets single-target spells fall back on it; here the area attacks do too.
+export function castAim(spell, user, hovered, cell, locked) {
   const mode = skillModes.get(spell);
   if (mode === "self") return { target: user, point: user.Location };
   const at = (target) => ({ target, point: target.Location });
-  if (hovered && !hovered.Dead) return at(hovered);
+  const lock = isAttack(spell) && locked && !locked.Dead && !locked.Hidden ? locked : null;
+  // A single-target attack only takes monsters, so a player in the way does not break the lock.
+  if (hovered && !hovered.Dead && (mode !== "target" || hovered.kind === "monster")) return at(hovered);
+  if (lock) return at(lock);
   if (mode === "ground") return cell ? { target: null, point: cell } : null;
-  if (HELPFUL.has(spell)) return at(user);
-  return last && !last.Dead && !last.Hidden ? at(last) : null;
+  return HELPFUL.has(spell) ? at(user) : null;
 }
 export class Skills {
   constructor(getUser, send, world, stopMovement, lockAction) {
@@ -69,7 +84,7 @@ export class Skills {
   }
   reset() {
     clearTimeout(this.timeout);
-    this.queued = null; this.pending = null; this.binding = null; this.lastTarget = null;
+    this.queued = null; this.pending = null; this.binding = null; this.world.lockedID = null;
     this.readyAt = new Map(); this.lastCast = new Map();
     this.globalReadyAt = 0;
     document.getElementById("skill-status").textContent = "";
@@ -88,13 +103,25 @@ export class Skills {
     // since a queued cast holds the player still.
     if (this.globalReadyAt - performance.now() > 500) return;
     const aim = castAim(spell, user, this.world.hoverTarget(), this.world.hoverCell(),
-      this.world.entities.get(this.lastTarget) || this.world.entities.get(this.world.selectedID));
+      // A monster clicked for melee since the last cast is the newer choice.
+      this.world.entities.get(this.world.selectedID) || this.locked());
     if (!aim) { this.status(skillModes.get(spell) === "target" ? "请把鼠标指在目标上" : "请把鼠标指在地面上"); return; }
+    // Said before anything stops, so a key held out of range or out of mana does not pin the player.
+    const error = castError(user, magic, aim.target, aim.point, performance.now());
+    if (error) { this.status(error); return; }
     this.status(""); this.world.preloadSpell(spell);
     this.stopMovement();
     this.queued = { spell, point: aim.point, targetID: aim.target?.ObjectID ?? 0 };
-    if (aim.target?.kind === "monster") this.lastTarget = aim.target.ObjectID;
+    if (aim.target?.kind === "monster" && isAttack(spell)) this.world.lockedID = aim.target.ObjectID;
   }
+  /// <summary>The monster attack spells keep going to, until it dies or leaves sight.</summary>
+  locked() {
+    const target = this.world.entities.get(this.world.lockedID);
+    if (target && !target.Dead) return target;
+    this.world.lockedID = null;
+    return null;
+  }
+  unlock() { this.world.lockedID = null; }
   process() {
     if (this.pending) return true;
     if (!this.queued) return false;
@@ -162,7 +189,7 @@ export class Skills {
     const magic = this.getUser()?.Magics.find((entry) => entry.Spell === this.binding);
     const slot = slotForKey(event), clear = ["Backspace", "Delete"].includes(event.key);
     if (!slot && !clear && event.key !== "Escape") {
-      this.status(`这个键不能用，请按 ${SKILL_KEYS.join(" ")}，可加 Shift`);
+      this.status("这个键不能用，请按字母或数字键，可加 Shift");
       return;
     }
     this.binding = null; this.status("");
@@ -172,7 +199,7 @@ export class Skills {
   bind(spell) {
     this.cancel();
     this.binding = spell;
-    this.status(`请按快捷键：${SKILL_KEYS.join(" ")}，可加 Shift；退格清除，Esc 取消`);
+    this.status("请按任意字母或数字键，可加 Shift；退格清除，Esc 取消");
     this.render();
   }
   // AssignKeyPanel offers F1..F8 as keys 1..8 and Ctrl+F1..F8 as 9..16
@@ -183,12 +210,12 @@ export class Skills {
     select.className = "skill-key";
     select.title = `${magic.Name} 的快捷键`;
     select.setAttribute("aria-label", `${magic.Name} 的快捷键`);
-    for (let key = 0; key <= 16; key++) {
+    for (const key of [0, ...ALL_KEYS]) {
       const option = document.createElement("option");
       option.value = String(key); option.textContent = keyName(key) || "无";
       select.append(option);
     }
-    select.value = String(magic.Key >= 1 && magic.Key <= 16 ? magic.Key : 0);
+    select.value = String(keyName(magic.Key) ? magic.Key : 0);
     select.onchange = () => { select.blur(); this.assignKey(magic, Number(select.value)); };
     // A redraw would shut the open list, so one that was asked for meanwhile happens now.
     select.onblur = () => { if (this.stale) this.render(); };
@@ -206,10 +233,19 @@ export class Skills {
     this.send("MagicKey", { Spell: magic.Spell, Key: key, OldKey: old });
     this.render();
   }
+  /// <summary>A skill key held down casts again as soon as the skill is ready.</summary>
+  repeat(number) {
+    if (this.pending || this.queued) return;
+    const magic = (this.getUser()?.Magics || []).find((entry) => entry.Key === number);
+    if (!magic || performance.now() < Math.max(this.globalReadyAt, this.readyAt.get(magic.Spell) || 0)) return;
+    this.cast(magic.Spell);
+  }
+  /// <summary>Casts the skill on a key; false when the key has none and may do its other job.</summary>
   hotkey(number) {
     const magics = this.getUser()?.Magics || [];
     const magic = magics.find((entry) => entry.Key === number);
     if (magic) this.cast(magic.Spell);
+    return !!magic;
   }
   render() {
     this.stale = document.activeElement?.classList?.contains("skill-key") ?? false;

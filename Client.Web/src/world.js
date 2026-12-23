@@ -12,7 +12,7 @@ import { Doors } from "./doors.js";
 import { glintStyle, glintPhase } from "./item-glint.js";
 import { mapAnimation, mapEffectFrame, mapPlacement, tileAnimationFrame } from "./map-effects.js";
 import { worldTextScale } from "./ui-scale.js";
-import { TEXT_SIZE, PLAYER_NAME_SIZE, showName, nameTop, nameColour, frameIndex, transitionFrame, hydraOverlay, npcIdleAction, entityDepth, assetScale } from "./entity-presentation.js";
+import { TEXT_SIZE, PLAYER_NAME_SIZE, showName, nameTop, nameColour, frameIndex, transitionFrame, hydraOverlay, npcIdleAction, entityDepth, itemDepth, assetScale } from "./entity-presentation.js";
 import { spellObject, spellObjectFrame, spellObjectEffects, SPELL_OBJECT_SOUNDS } from "./spell-object.js";
 import { objectEffects } from "./object-effect.js";
 import { monsterOverlays } from "./monster-overlay.js";
@@ -651,9 +651,11 @@ export class World {
     const rect = this.app.canvas.getBoundingClientRect();
     const pointer = this.hoverPointer && { X: (this.hoverPointer.clientX - rect.left - this.objects.x) / scale,
       Y: (this.hoverPointer.clientY - rect.top - this.objects.y) / scale };
-    const hoverCandidates = [];
+    const hoverCandidates = [], corpses = [];
     for (const entity of [...this.entities.values(), u]) {
       const body = this.nodes.get(`entity:${entity.ObjectID}`);
+      if (body?.visible && entity.Dead && !entity.Hidden)
+        corpses.push({ x: body.x, y: body.y, width: body.width, height: body.height, z: body.zIndex });
       if (!body || entity.Hidden || entity.Dead) continue;
       hoverCandidates.push({entity, z: body.zIndex, bounds: {x: body.x, y: body.y, width: body.width, height: body.height}});
     }
@@ -744,7 +746,8 @@ export class World {
       const manual = manualDrawOffset(e);
       const px = position.X * 48, py = position.Y * 32;
       const x = px + manual.x, y = py + manual.y;
-      const depth = entityDepth(py, e);
+      let depth = entityDepth(py, e);
+      if (e.kind === "item") depth = itemDepth(depth, { x: x + 24, y: y + 16 }, corpses);
       const direction = e.Direction || 0;
       // A transformed player is a different body entirely, with no gender offset of its
       // own (PlayerObject.cs:310-358).
@@ -839,6 +842,12 @@ export class World {
           this.nodes.set(key, glint);
         }
         const star = glintStyle(e.grade, glintPhase(now, e.ObjectID));
+        // The icon itself lights up with the star, by drawing it again additively.
+        const flash = this.sprite(`entity:flash:${e.ObjectID}`, library, index, x, y, depth + 0.005, this.objects, true);
+        if (flash) {
+          flash.scale.copyFrom(body.scale); flash.position.copyFrom(body.position);
+          flash.blendMode = "add"; flash.alpha = star.alpha;
+        }
         glint.clear();
         if (star.halo)
           glint.circle(0, 0, star.halo).fill({ color: star.colour, alpha: 0.22 });
@@ -929,7 +938,18 @@ export class World {
           .rect(-20, 1, 40 * e.healthPercent / 100, 3).fill(0xc46c60);
         bar.position.set(x + 24, y - 58); bar.zIndex = y + 101; bar.seen = this.tick;
       }
-      const hovered = e.ObjectID === hoveredID;
+      const locked = e.ObjectID === this.lockedID && !e.Dead;
+      if (locked) {
+        const key = `lock:${e.ObjectID}`;
+        let ring = this.nodes.get(key);
+        if (!ring) {
+          ring = new Graphics().ellipse(0, 0, 26, 12).stroke({ color: 0x000000, width: 4, alpha: 0.5 })
+            .ellipse(0, 0, 26, 12).stroke({ color: 0xff4a3a, width: 2 });
+          this.objects.addChild(ring); this.nodes.set(key, ring);
+        }
+        ring.position.set(x + 24, y + 16); ring.zIndex = depth - 0.05; ring.seen = this.tick;
+      }
+      const hovered = e.ObjectID === hoveredID || locked;
       const standing = this.frameAt(library, "Standing", direction, 0, offset);
       const top = this.manifests.get(library)?.frames[standing]?.y;
       let actorTop = Math.min(y - 40, y + (top ?? -40));

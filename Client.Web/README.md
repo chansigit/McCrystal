@@ -31,10 +31,10 @@ Refresh the browser after rebuilding. Backend edits require restarting the gatew
 
 ## Controls
 
-- Click a map cell to walk there; WASD and arrow keys move one direction.
+- Click a map cell to walk there; the arrow keys move one direction.
 - Right-click to run to a cell, hold the right button to keep running toward
-  the pointer. Running starts after a walking
-  step and falls back to walking at corners or when the server rejects a run.
+  the pointer. With `InstantRun=True` in the server's Setup.ini running starts at once,
+  otherwise after a walked step; it falls back to walking at corners or when the server rejects a run.
   The browser context menu is disabled only on the game canvas.
 - Click an adjacent monster, use Space, or press the sword button to attack.
 - Shift + left-click attacks in place toward the pointer, including empty ground.
@@ -46,9 +46,12 @@ Refresh the browser after rebuilding. Backend edits require restarting the gatew
   slots to move items, or select an item then an empty slot.
 - Keys 1-6 and the six belt buttons activate the corresponding inventory slots.
 - K or the wand button opens learned skills. To bind a skill, click it and press a key:
-  Q E R T F G Z X are slots 1-8 and Shift with them 9-16 (F1-F8 also work; Backspace clears).
+  any letter or digit, alone or with Shift (F1-F8 also work; Backspace clears). A skill on
+  I, C, K, M or 1-6 takes that key over from its panel or belt slot.
   The key casts at once at the monster or player under the pointer, or at the ground there.
-  With nobody under it, an attack goes to the last monster aimed at and healing to yourself.
+  Hold the key to keep casting.
+  An attack locks its monster (red ring): later attacks, area ones included, go to it without
+  pointing until it dies, leaves sight, or Esc. Point at another monster to switch.
   Basic mana, range and cooldown checks happen locally; the server decides the
   actual result, including status restrictions and required materials.
 - Panels move by their header; double-click it to put one back. The 大小 menu in the top bar

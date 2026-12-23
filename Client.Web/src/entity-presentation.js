@@ -28,6 +28,16 @@ export function entityDepth(y, entity) {
   return y + 32 + layer + Math.abs(Number(entity.ObjectID) || 0) % 1000 / 1000000;
 }
 
+/// <summary>An item's depth, raised over any corpse whose picture covers it.</summary>
+// Native leaves loot under the body that dropped it. Only corpses are passed over, so a
+// living actor or a wall in front still hides an item as before.
+export function itemDepth(depth, point, corpses) {
+  for (const { x, y, width, height, z } of corpses)
+    if (z >= depth && point.x > x - 12 && point.x < x + width + 12 && point.y > y - 12 && point.y < y + height + 12)
+      depth = z + 0.03;
+  return depth;
+}
+
 export function frameIndex(frame, direction, step) {
   return frame.start + direction * (frame.count + frame.skip) + (frame.reverse ? -step : step);
 }
