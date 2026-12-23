@@ -1,18 +1,21 @@
 #!/bin/bash
 # Play the mir-176 pack in the browser: build, start the game server, start the gateway.
+# --build only builds, which install.sh uses to check that everything is in place.
 # Characters are kept in Build/Server/state-dev; set MCCRYSTAL_STATE to use another place.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STATE="${MCCRYSTAL_STATE:-$ROOT/Build/Server/state-dev}"
 PACK="$ROOT/Packs/mir-176/pack.yaml"
 PORT=7100
-export PATH="/opt/homebrew/opt/dotnet@8/bin:$PATH"
+export PATH="/opt/homebrew/opt/dotnet@8/bin:/usr/local/opt/dotnet@8/bin:$PATH"
+BUILD_ONLY=false
+[[ "${1:-}" != "--build" ]] || BUILD_ONLY=true
 command -v dotnet >/dev/null || { echo "Install the .NET 8 SDK first." >&2; exit 1; }
 command -v npm >/dev/null || { echo "Install Node.js 20+ first." >&2; exit 1; }
-[[ -f "$ROOT/Build/Client/Debug/Data/ChrSel.Lib" ]] || {
-    echo "No game art yet. Run: python3 Client.Web/get-assets.py" >&2; exit 1; }
+$BUILD_ONLY || [[ -f "$ROOT/Build/Client/Debug/Data/ChrSel.Lib" ]] || {
+    echo "No game art yet. Run: ./install.sh" >&2; exit 1; }
 for port in $PORT 5080; do
-    if lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1; then
+    if ! $BUILD_ONLY && lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1; then
         echo "Port $port is in use; is the game already running?" >&2; exit 1
     fi
 done
@@ -45,6 +48,7 @@ build "$SERVER_DIR/Server.Console.dll" "$ROOT/Server.Console/Server.Console.cspr
 build "$GATEWAY" Client.Web.csproj -- "$ROOT/Shared" "$ROOT/Client.Web" \
     "$ROOT/Client/MirObjects/MapCode.cs" "$ROOT/Server/ContentPacks/ContentPack.cs"
 wait "$bundle_pid"
+! $BUILD_ONLY || exit 0
 
 mkdir -p "$STATE"
 server_pid=""

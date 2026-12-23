@@ -16,53 +16,30 @@ McCrystal 基于开源的 [Crystal](https://github.com/Suprcode/Crystal) 服务�
 
 ## 安装
 
-在 Apple 芯片的 Mac 上测试过。需要约 10 GB 硬盘空间，大部分是游戏素材。
-
-**1. 装依赖**
+需要一台装了 [Homebrew](https://brew.sh) 的 Mac，以及约 12 GB 可用硬盘空间。在 Apple 芯片上测试过。把这一行粘贴到终端：
 
 ```sh
-brew install dotnet@8 node
-export PATH="/opt/homebrew/opt/dotnet@8/bin:$PATH"
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/chansigit/McCrystal/main/install.sh)"
 ```
 
-Homebrew 不会自动把 `dotnet@8` 加进 PATH，所以要有第二行。Node.js 需要 20 或更高版本。
+它会把服务器和网页版客户端都装到 `~/McCrystal`：
 
-**2. 下载代码**
+1. 缺 .NET 8 或 Node.js 的话，用 Homebrew 装上
+2. 下载代码
+3. 从 [Mir2-GeeM2](https://github.com/cjlaaa/Mir2-GeeM2) 导入 1.76 地图
+4. 编译
+5. 从 Crystal 官方的更新服务器下载图像和声音，约 8 GB
 
-```sh
-git clone https://github.com/chansigit/McCrystal.git
-cd McCrystal
-```
-
-**3. 下载图像和声音**（约 8 GB）
-
-```sh
-python3 Client.Web/get-assets.py
-```
-
-素材来自 Crystal 官方的更新服务器。中途断了，再运行一次会接着下载。
-
-**4. 导入地图**
-
-仓库里有数据库和脚本，但没有地图文件，要从原始的 1.76 数据里导入：
-
-```sh
-mkdir -p ThirdParty/legend-176/repos ThirdParty/legend-176/snapshots/geem2-official-176
-git clone --filter=blob:none --no-checkout https://github.com/cjlaaa/Mir2-GeeM2 ThirdParty/legend-176/repos/mir2-geem2
-git -C ThirdParty/legend-176/repos/mir2-geem2 archive 48bfebd | tar -x -C ThirdParty/legend-176/snapshots/geem2-official-176
-dotnet run --project Tools/Mir176Import -- --source ThirdParty/legend-176/snapshots/geem2-official-176 \
-    --pack Packs/mir-176/pack.yaml --report docs/reports/mir-176-import.md --write
-```
-
-以上只需要做一次。
+中途断了，再运行同一条命令就行：做完的步骤会跳过，下载会接着来。想装到别处，先执行 `export MCCRYSTAL_DIR=/你的目录`。已经克隆过代码的话，在目录里运行 `./install.sh`。
 
 ## 启动和停止
 
 ```sh
+cd ~/McCrystal
 ./Client.Web/play-176.sh
 ```
 
-第一次会先编译，要多等一会儿。看到 `Open http://127.0.0.1:5080` 后，在浏览器打开 <http://127.0.0.1:5080>，注册账号、创建角色，就可以进游戏了。
+看到 `Open http://127.0.0.1:5080` 后，在浏览器打开 <http://127.0.0.1:5080>，注册账号、创建角色，就可以进游戏了。
 
 - **停止**：在终端按 Ctrl+C，服务器会先存档再退出。
 - **更新**：停止后 `git pull`，重新启动，再在浏览器按 Cmd+Shift+R 强制刷新。
@@ -119,8 +96,8 @@ dotnet run --project Tools/Mir176Import -- --source ThirdParty/legend-176/snapsh
 
 | 问题 | 解决办法 |
 | --- | --- |
-| `Install the .NET 8 SDK first.` | 重新执行安装第 1 步，确认 `dotnet --version` 显示 8.0 |
-| `No game art yet.` | 素材还没下载，执行安装第 3 步 |
+| `Install the .NET 8 SDK first.` | 重新运行 `./install.sh` |
+| `No game art yet.` | 素材还没下载，重新运行 `./install.sh` |
 | `Port ... is in use` | 游戏已经在运行，或者 7100、5080 端口被别的程序占用 |
 | 服务器启动失败 | 看 `Build/Server/state-dev/console.log` |
 | 更新后画面没变化 | 在浏览器按 Cmd+Shift+R |
