@@ -132,11 +132,13 @@ namespace Server.MirObjects
         }
         // Simulations keep the classic run-up, which trained policies and recorded hashes rely on.
         private static bool InstantRun => Settings.InstantRun && !Settings.SimulationEnabled;
+        // Superman carries any load.
+        private bool Overloaded => !GMNeverDie && CurrentBagWeight > Stats[Stat.BagWeight];
         public virtual bool CanRun
         {
             get
             {
-                return !Dead && Envir.Time >= ActionTime && (_stepCounter > 0 || FastRun || InstantRun) && (!Sneaking || ActiveSwiftFeet) && CurrentBagWeight <= Stats[Stat.BagWeight] && !CurrentPoison.HasFlag(PoisonType.Paralysis) && !CurrentPoison.HasFlag(PoisonType.LRParalysis) && !CurrentPoison.HasFlag(PoisonType.Frozen);
+                return !Dead && Envir.Time >= ActionTime && (_stepCounter > 0 || FastRun || InstantRun) && (!Sneaking || ActiveSwiftFeet) && !Overloaded && !CurrentPoison.HasFlag(PoisonType.Paralysis) && !CurrentPoison.HasFlag(PoisonType.LRParalysis) && !CurrentPoison.HasFlag(PoisonType.Frozen);
             }
         }
         public virtual bool CanAttack
@@ -2517,7 +2519,7 @@ namespace Server.MirObjects
         }
         public bool Run(MirDirection dir)
         {
-            if (CurrentBagWeight > Stats[Stat.BagWeight])
+            if (Overloaded)
             {
                 Walk(dir);
             }
@@ -3425,17 +3427,19 @@ namespace Server.MirObjects
                 RemoveBuff(BuffType.DarkBody);
             }
 
-            AttackTime = Envir.Time + MoveDelay;
-            SpellTime = Envir.Time + 1800; //Spell Delay
+            // Superman casts every 300 ms with no cooldown; the web client counts the same (skills.js).
+            const long quickCast = 300;
+            AttackTime = Envir.Time + (GMNeverDie ? quickCast : MoveDelay);
+            SpellTime = Envir.Time + (GMNeverDie ? quickCast : 1800); //Spell Delay
 
             if (spell != Spell.ShoulderDash)
             {
-                ActionTime = Envir.Time + MoveDelay;
+                ActionTime = Envir.Time + (GMNeverDie ? quickCast : MoveDelay);
             }
 
             LogTime = Envir.Time + Globals.LogDelay;
 
-            long delay = magic.GetDelay();
+            long delay = GMNeverDie ? 0 : magic.GetDelay();
 
             if (magic != null && Envir.Time < (magic.CastTime + delay))
             {
@@ -3585,7 +3589,7 @@ namespace Server.MirObjects
                 case Spell.FlameField:
                 case Spell.StormEscape:
                     ThunderStorm(magic);
-                    if (spell == Spell.FlameField)
+                    if (spell == Spell.FlameField && !GMNeverDie)
                         SpellTime = Envir.Time + 2500; //Spell Delay
                     if (spell == Spell.StormEscape)
                         //Start teleport.

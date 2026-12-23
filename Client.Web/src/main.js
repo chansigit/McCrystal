@@ -181,7 +181,8 @@ const skills = new Skills(() => state.user, send, world, () => {
   // A button still held goes on walking or running once the cast is over.
   const walk = world.walkPointer;
   cancelAttack(); state.path = []; world.walkPointer = walk;
-}, (delay) => { state.nextMove = performance.now() + delay; state.nextAttack = state.nextMove; });
+}, (delay) => { state.nextMove = performance.now() + delay; state.nextAttack = state.nextMove; },
+  () => buffBar.superman());
 // 攻杀剑术, 刺杀剑术, 半月弯刀 and 烈火剑法. None of the four is a cast: they ride on the next
 // swing, which is why they were the only 1.76 skills with no way into this client at all.
 const swordArts = new SwordArts(() => state.user, send, world);

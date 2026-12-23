@@ -86,6 +86,8 @@ export class BuffBar {
     this.getUser = getUser; this.root = root; this.clock = clock;
     this.buffs = new Map(); this.nodes = new Map(); this.timer = null;
   }
+  /// <summary>GMOptions.Superman, which the server carries in the GameMaster buff.</summary>
+  superman() { return !!((this.buffs.get(100)?.Values?.[0] || 0) & 4); }
   reset() {
     this.buffs.clear();
     this.render();

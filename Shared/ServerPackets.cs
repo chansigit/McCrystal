@@ -2138,6 +2138,7 @@ namespace ServerPackets
         public Point Location;
         public ushort Image;
         public ItemGrade grade;
+        public ItemType ItemType;
 
 
         protected override void ReadPacket(BinaryReader reader)
@@ -2148,6 +2149,7 @@ namespace ServerPackets
             Location = new Point(reader.ReadInt32(), reader.ReadInt32());
             Image = reader.ReadUInt16();
             grade = (ItemGrade)reader.ReadByte();
+            ItemType = (ItemType)reader.ReadByte();
 		}
 
         protected override void WritePacket(BinaryWriter writer)
@@ -2159,6 +2161,7 @@ namespace ServerPackets
             writer.Write(Location.Y);
             writer.Write(Image);
             writer.Write((byte)grade);
+            writer.Write((byte)ItemType);
 		}
     }
     public sealed class ObjectGold : Packet

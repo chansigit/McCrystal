@@ -12,7 +12,7 @@ import { Doors } from "./doors.js";
 import { glintStyle, glintPhase } from "./item-glint.js";
 import { mapAnimation, mapEffectFrame, mapPlacement, tileAnimationFrame } from "./map-effects.js";
 import { worldTextScale } from "./ui-scale.js";
-import { TEXT_SIZE, PLAYER_NAME_SIZE, showName, nameTop, nameColour, frameIndex, transitionFrame, hydraOverlay, npcIdleAction, entityDepth, itemDepth, assetScale } from "./entity-presentation.js";
+import { TEXT_SIZE, PLAYER_NAME_SIZE, ITEM_NAME_SIZE, showName, nameTop, nameColour, frameIndex, transitionFrame, hydraOverlay, npcIdleAction, entityDepth, itemDepth, assetScale } from "./entity-presentation.js";
 import { spellObject, spellObjectFrame, spellObjectEffects, SPELL_OBJECT_SOUNDS } from "./spell-object.js";
 import { objectEffects } from "./object-effect.js";
 import { monsterOverlays } from "./monster-overlay.js";
@@ -957,7 +957,7 @@ export class World {
         let label = this.labels.get(e.ObjectID);
         if (!label) {
           label = new Text({text:e.kind === "monster" ? (e.Name || "").replaceAll("_", "\n") : e.Name || "",
-            style:{fontFamily:FONT,fontSize:(e.kind === "player" ? PLAYER_NAME_SIZE : TEXT_SIZE) * this.textScale,align:"center",
+            style:{fontFamily:FONT,fontSize:(e.kind === "player" ? PLAYER_NAME_SIZE : e.kind === "item" ? ITEM_NAME_SIZE : TEXT_SIZE) * this.textScale,align:"center",
               fill:nameColour(e),
               stroke:{color:"#000000",width:2}},resolution:2});
           label.anchor.set(0.5,0); this.overlay.addChild(label); this.labels.set(e.ObjectID,label);
@@ -968,7 +968,7 @@ export class World {
         const colour = nameColour(e);
         if (label.style.fill !== colour) label.style.fill = colour;
         label.scale.set(1 / scale);
-        label.position.set(x + 25, e.kind === "item" ? y + 16 :
+        label.position.set(x + 25, e.kind === "item" ? y + 26 :
           nameTop(y, top, label.height, scale, e.kind === "player" ? -2 : 4));
         label.zIndex = y + 100; label.visible = true; label.seen = this.tick;
         actorTop = label.y;

@@ -75,7 +75,9 @@ export function castAim(spell, user, hovered, cell, locked) {
   return HELPFUL.has(spell) ? at(user) : null;
 }
 export class Skills {
-  constructor(getUser, send, world, stopMovement, lockAction) {
+  // `superman` says whether @SUPERMAN is on, where the server casts every 300 ms with no cooldown.
+  constructor(getUser, send, world, stopMovement, lockAction, superman = () => false) {
+    this.superman = superman;
     this.getUser = getUser; this.send = send; this.world = world;
     this.stopMovement = stopMovement; this.lockAction = lockAction;
     this.reset();
@@ -94,6 +96,8 @@ export class Skills {
     this.status("");
     this.render();
   }
+  /// <summary>When a spell's own cooldown ends.</summary>
+  spellReadyAt(spell) { return this.superman() ? 0 : this.readyAt.get(spell) || 0; }
   status(text) { document.getElementById("skill-status").textContent = text; }
   // GameScene.UseMagic: the key casts at once, at whatever the pointer is on.
   cast(spell) {
@@ -130,16 +134,16 @@ export class Skills {
     const magic = user?.Magics.find((entry) => entry.Spell === command.spell);
     const target = command.targetID === user?.ObjectID ? user : this.world.entities.get(command.targetID);
     const location = command.targetID ? target?.Location : command.point;
-    const error = castError(user, magic, target, location, performance.now(), this.readyAt.get(command.spell));
+    const error = castError(user, magic, target, location, performance.now(), this.spellReadyAt(command.spell));
     if (error) { this.status(error); this.queued = null; return true; }
     const dx = Math.sign(location.X - user.Location.X), dy = Math.sign(location.Y - user.Location.Y);
     const direction = [[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1]].findIndex(([x,y]) => x === dx && y === dy);
     this.pending = { ...command, direction: direction < 0 ? user.Direction : direction }; this.queued = null;
-    this.globalReadyAt = performance.now() + 1800;
+    this.globalReadyAt = performance.now() + (this.superman() ? 300 : 1800);
     this.status("施法中…");
     this.send("Magic", { ObjectID: user.ObjectID, Spell: magic.Spell, Direction: direction < 0 ? user.Direction : direction,
       TargetID: command.targetID, Location: location, SpellTargetLock: !!command.targetID });
-    this.lockAction(650);
+    this.lockAction(this.superman() ? 300 : 650);
     this.timeout = setTimeout(() => { this.pending = null; this.status("未收到施法确认"); }, 5000);
     return true;
   }
@@ -172,7 +176,7 @@ export class Skills {
       if (direction != null) user.Direction = direction;
       this.lastCast.set(p.Spell, now); this.readyAt.set(p.Spell, now + Math.max(0, magic?.Delay || 0));
       user.castStartedAt = now; user.castUntil = now + 600;
-      this.lockAction(600);
+      this.lockAction(this.superman() ? Math.max(0, this.globalReadyAt - now) : 600);
       this.status("");
       if (type === "Magic") {
         this.world.showCastSpell(p.Spell, user);
@@ -237,7 +241,7 @@ export class Skills {
   repeat(number) {
     if (this.pending || this.queued) return;
     const magic = (this.getUser()?.Magics || []).find((entry) => entry.Key === number);
-    if (!magic || performance.now() < Math.max(this.globalReadyAt, this.readyAt.get(magic.Spell) || 0)) return;
+    if (!magic || performance.now() < Math.max(this.globalReadyAt, this.spellReadyAt(magic.Spell))) return;
     this.cast(magic.Spell);
   }
   /// <summary>Casts the skill on a key; false when the key has none and may do its other job.</summary>
@@ -298,7 +302,7 @@ export class Skills {
   }
   updateCooldowns() {
     for (const label of document.querySelectorAll("[data-spell]")) {
-      const remaining = Math.max(this.globalReadyAt, this.readyAt.get(Number(label.dataset.spell)) || 0) - performance.now();
+      const remaining = Math.max(this.globalReadyAt, this.spellReadyAt(Number(label.dataset.spell))) - performance.now();
       label.textContent = remaining > 0 ? `${(remaining / 1000).toFixed(1)}s` : "";
     }
   }

@@ -19,6 +19,8 @@ test("native name defaults exclude corpses; hover works with names disabled", ()
   assert.equal(showName({kind: "monster", Hidden: true}, true, true), false);
   assert.equal(showName({kind: "item"}, false, false), false);
   assert.equal(showName({kind: "item"}, false, true), false);
+  assert.equal(showName({kind: "item", ItemType: 7}, false, false), true, "a ring on the ground is named");
+  assert.equal(showName({kind: "item", ItemType: 13}, true, false), false, "a potion is not");
 });
 
 test("every swing restarts its own animation, with no image-specific lockout", () => {

@@ -1,13 +1,17 @@
 export const TEXT_SIZE = 8 * 96 / 72;
 export const PLAYER_NAME_SIZE = 12;
+export const ITEM_NAME_SIZE = 9;
 
 export function nameTop(y, standingOffset, height, scale, gap = 4) {
   return Math.min(y - 40, y + (standingOffset ?? -40)) - height - gap / scale;
 }
 
+// ItemType 1 to 11: weapon, armour, helmet, necklace, bracelet, ring, amulet, belt, boots, stone.
+export function isEquipment(entity) { return entity.ItemType >= 1 && entity.ItemType <= 11; }
+
 export function showName(entity, nameView, hovered) {
   if (entity.Hidden) return false;
-  if (entity.kind === "item") return false;
+  if (entity.kind === "item") return isEquipment(entity);
   if (hovered) return true;
   return nameView && !entity.Dead;
 }
