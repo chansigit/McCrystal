@@ -439,6 +439,9 @@ export class CharacterStats {
     else return;
     this.render();
   }
+  current() {
+    return refreshStats(this.getUser(), this.getInfos(), this.baseStats, [...this.buffs.values()]);
+  }
   // The HUD weight bar needs these whether or not the stat panel is open, so it cannot
   // ride on render(), which returns early while the panel is hidden.
   summary() {

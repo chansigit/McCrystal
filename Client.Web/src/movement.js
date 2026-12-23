@@ -77,3 +77,14 @@ export function movementLength(from, path, running, distance = 2) {
   }
   return distance;
 }
+
+// MapControl.MouseDirection. Up to two cells away the signs of the offset decide; further out it
+// is eight 45 degree sectors of the screen, where a cell is 48 by 32. By signs alone anything
+// not exactly in line was a diagonal, so a click to the right rarely turned the player right.
+export function directionTo(from, to) {
+  const dx = to.X - from.X, dy = to.Y - from.Y;
+  if (!dx && !dy) return -1;
+  const near = Math.max(Math.abs(dx), Math.abs(dy)) <= 2;
+  const angle = near ? Math.atan2(Math.sign(dx), -Math.sign(dy)) : Math.atan2(dx * 48, -dy * 32);
+  return (Math.round(angle / (Math.PI / 4)) + 8) % 8;
+}

@@ -46,10 +46,13 @@ Refresh the browser after rebuilding. Backend edits require restarting the gatew
   slots to move items, or select an item then an empty slot.
 - Keys 1-6 and the six belt buttons activate the corresponding inventory slots.
 - K or the wand button opens learned skills. Select an active skill, then click
-  a monster/ground target; self skills cast directly. F1-F8 select the character's
-  existing server-side skill bindings. Esc/right-click/movement cancels targeting.
+  a monster/ground target; self skills cast directly. To bind a skill, click it and
+  press a key: Q E R T F G Z X are slots 1-8 and Shift with them 9-16 (F1-F8 also work;
+  Backspace clears). Esc/right-click/movement cancels targeting.
   Basic mana, range and cooldown checks happen locally; the server decides the
   actual result, including status restrictions and required materials.
+- Panels move by their header; double-click it to put one back. The 大小 menu in the top bar
+  sets the size of the interface.
 - Enter focuses chat; Escape cancels a walking path and closes inventory.
 - Enter in chat submits normal messages and native `@` commands unchanged.
   GM permissions and command availability are enforced by the game server.

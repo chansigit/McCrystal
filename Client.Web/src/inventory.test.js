@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addInventoryItem, applyInventoryPacket, equipSlot, emptyBagSlot, canEquipAt } from "./inventory.js";
+import { addInventoryItem, applyInventoryPacket, equipSlot, emptyBagSlot, canEquipAt, equipRefusal } from "./inventory.js";
 
 const item = (id, index = 1, count = 1) => ({ UniqueID: String(id), ItemIndex: index, Count: count });
 const user = () => ({ Inventory: Array(46).fill(null), Equipment: Array(14).fill(null) });
@@ -67,4 +67,15 @@ test("unsupported grids and rejected packets do not touch inventory", () => {
   assert.equal(applyInventoryPacket(u, "MoveItem", { Grid: 4, From: 0, To: 6, Success: true }), false);
   assert.equal(u.Inventory[0].UniqueID, "1");
   assert.throws(() => applyInventoryPacket(u, "MoveItem", { Grid: 1, From: -1, To: 6, Success: true }));
+});
+
+test("a refused item says which requirement was missed", () => {
+  const user = { Class: 1, Gender: 0, Level: 40, Equipment: [] };
+  const helmet = { Type: 4, RequiredType: 4, RequiredAmount: 28, RequiredClass: 31, RequiredGender: 3, Weight: 2 };
+  const at = (MaxMC, wear = 0) => ({ stats: { MaxMC, WearWeight: 23, HandWeight: 30 }, weights: { wear, hand: 0 } });
+  assert.equal(equipRefusal(helmet, 2, user, at(11)), "需要魔法上限 28，你现在是 11");
+  assert.equal(equipRefusal(helmet, 2, user, at(28)), "");
+  assert.match(equipRefusal(helmet, 2, user, at(28, 22)), /太重/);
+  assert.equal(equipRefusal({ ...helmet, RequiredClass: 1 }, 2, user, at(28)), "职业不符，无法装备");
+  assert.equal(equipRefusal({ ...helmet, RequiredGender: 2 }, 2, user, at(28)), "性别不符，无法装备");
 });

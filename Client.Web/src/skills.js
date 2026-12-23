@@ -15,11 +15,24 @@ export const skillModes = new Map([
 export const MELEE_SKILLS = new Set([2, 3, 4, 8]);
 export function manaCost(magic) { return magic.BaseCost + magic.Level * magic.LevelCost; }
 
-// UserMagic.Key: 1..8 are F1..F8 and 9..16 are Ctrl+F1..F8, the two rows AssignKeyPanel
-// offers a player (Client/MirScenes/Dialogs/MainDialogs.cs:3313-3330). 0 means unbound.
+// UserMagic.Key: 1..8 are native's F1..F8 and 9..16 its Ctrl+F1..F8, the two rows
+// AssignKeyPanel offers (Client/MirScenes/Dialogs/MainDialogs.cs:3313-3330). 0 is unbound.
+// A Mac needs Fn for those, so each slot also answers to a letter beside WASD, the second row
+// with Shift. The function keys keep working; the wire only ever carries the slot number.
+export const SKILL_KEYS = ["Q", "E", "R", "T", "F", "G", "Z", "X"];
+export function slotForKey(event) {
+  if (event.metaKey || event.altKey) return 0;
+  const f = /^F([1-8])$/.exec(event.code || event.key || "");
+  if (f) return Number(f[1]) + (event.ctrlKey || event.shiftKey ? 8 : 0);
+  if (event.ctrlKey) return 0;
+  // The physical key, so neither Caps Lock, Shift nor a Chinese input method changes it.
+  const letter = /^Key([A-Z])$/.exec(event.code || "");
+  const index = letter ? SKILL_KEYS.indexOf(letter[1]) : -1;
+  return index < 0 ? 0 : index + 1 + (event.shiftKey ? 8 : 0);
+}
 export function keyName(key) {
   if (!Number.isInteger(key) || key < 1 || key > 16) return "";
-  return key <= 8 ? `F${key}` : `Ctrl+F${key - 8}`;
+  return key <= 8 ? SKILL_KEYS[key - 1] : `⇧${SKILL_KEYS[key - 9]}`;
 }
 export function castError(user, magic, target, location, now, readyAt = 0) {
   if (!user || user.Dead) return "当前无法施法";
@@ -39,10 +52,11 @@ export class Skills {
     this.stopMovement = stopMovement; this.lockAction = lockAction;
     this.reset();
     this.ticker = setInterval(() => this.updateCooldowns(), 100);
+    window.addEventListener("keydown", (event) => this.captureKey(event), { capture: true });
   }
   reset() {
     clearTimeout(this.timeout);
-    this.selected = null; this.queued = null; this.pending = null;
+    this.selected = null; this.queued = null; this.pending = null; this.binding = null;
     this.readyAt = new Map(); this.lastCast = new Map();
     this.globalReadyAt = 0;
     document.getElementById("skill-status").textContent = "";
@@ -128,6 +142,28 @@ export class Skills {
       }
     }
   }
+  // While a skill waits for its key every key press belongs to it, before the world sees it.
+  captureKey(event) {
+    if (this.binding == null) return;
+    if (document.getElementById("skills-panel").hidden) { this.binding = null; return; }
+    if (["Shift", "Control", "Alt", "Meta", "CapsLock"].includes(event.key)) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    const magic = this.getUser()?.Magics.find((entry) => entry.Spell === this.binding);
+    const slot = slotForKey(event), clear = ["Backspace", "Delete"].includes(event.key);
+    if (!slot && !clear && event.key !== "Escape") {
+      this.status(`这个键不能用，请按 ${SKILL_KEYS.join(" ")}，可加 Shift`);
+      return;
+    }
+    this.binding = null; this.status("");
+    if (magic && (slot || clear)) this.assignKey(magic, slot);
+    this.render();
+  }
+  bind(spell) {
+    this.cancel();
+    this.binding = spell;
+    this.status(`请按快捷键：${SKILL_KEYS.join(" ")}，可加 Shift；退格清除，Esc 取消`);
+    this.render();
+  }
   // AssignKeyPanel offers F1..F8 as keys 1..8 and Ctrl+F1..F8 as 9..16
   // (Client/MirScenes/Dialogs/MainDialogs.cs:3313-3330). 17 and up belong to a hero,
   // which this client never spawns.
@@ -138,11 +174,13 @@ export class Skills {
     select.setAttribute("aria-label", `${magic.Name} 的快捷键`);
     for (let key = 0; key <= 16; key++) {
       const option = document.createElement("option");
-      option.value = String(key); option.textContent = keyName(key) || "—";
+      option.value = String(key); option.textContent = keyName(key) || "无";
       select.append(option);
     }
     select.value = String(magic.Key >= 1 && magic.Key <= 16 ? magic.Key : 0);
-    select.onchange = () => this.assignKey(magic, Number(select.value));
+    select.onchange = () => { select.blur(); this.assignKey(magic, Number(select.value)); };
+    // A redraw would shut the open list, so one that was asked for meanwhile happens now.
+    select.onblur = () => { if (this.stale) this.render(); };
     return select;
   }
   // MirConnection.MagicKey clears the key off whatever else was holding it
@@ -163,19 +201,23 @@ export class Skills {
     if (magic) this.select(magic.Spell);
   }
   render() {
+    this.stale = document.activeElement?.classList?.contains("skill-key") ?? false;
+    if (this.stale) return;
     const grid = document.getElementById("skill-list"); grid.replaceChildren();
     for (const magic of this.getUser()?.Magics || []) {
       const button = document.createElement("button"); button.className = "skill-entry";
       button.type = "button";
       button.setAttribute("aria-pressed", String(this.selected === magic.Spell));
-      button.title = `${magic.Name} · MP ${manaCost(magic)} · 距离 ${magic.Range} · 点击设置快捷键`;
+      button.title = `${magic.Name} · MP ${manaCost(magic)} · 距离 ${magic.Range} · 点击后按键设置快捷键`;
       const icon = document.createElement("img"); icon.alt = "";
       icon.src = `/assets/frame?library=MagIcon2&index=${magic.Icon * 2}`;
       const name = document.createElement("strong"); name.textContent = magic.Name;
       const meta = document.createElement("small");
       const castable = skillModes.has(magic.Spell);
       const melee = MELEE_SKILLS.has(magic.Spell);
-      meta.textContent = `Lv.${magic.Level} · MP ${manaCost(magic)}${keyName(magic.Key) ? ` · ${keyName(magic.Key)}` : ""}` +
+      const binding = this.binding === magic.Spell;
+      button.classList.toggle("binding", binding);
+      meta.textContent = binding ? "请按键…" : `Lv.${magic.Level} · MP ${manaCost(magic)}` +
         (castable || melee ? "" : " · 暂不可施放");
       const text = document.createElement("span"); text.append(name, meta);
       const cooldown = document.createElement("span"); cooldown.className = "skill-cooldown"; cooldown.dataset.spell = magic.Spell;
@@ -199,7 +241,7 @@ export class Skills {
       }
       // Native's skill list opens AssignKeyPanel on click; it does not cast. Casting is
       // the hotkey (MainDialogs.cs:3292-3313).
-      button.onclick = () => { select.focus(); select.showPicker?.(); };
+      button.onclick = () => this.bind(magic.Spell);
       button.disabled = false;
       row.append(button, select);
       if (toggle) row.append(toggle);

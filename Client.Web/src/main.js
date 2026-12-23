@@ -24,7 +24,9 @@ import { movementLength, beginMotion, resetMotion, MOVE_INTERVAL, blockedTurn } 
 import { meleeTarget } from "./combat.js";
 import { addInventoryItem } from "./inventory.js";
 import { InventoryUI } from "./inventory-ui.js";
-import { Skills } from "./skills.js";
+import { Skills, slotForKey } from "./skills.js";
+import { uiScale } from "./ui-scale.js";
+import { makeDraggable } from "./drag.js";
 import { GameAudio } from "./audio.js";
 import { chatCommand } from "./chat.js";
 import { NPCDialog } from "./npc.js";
@@ -104,7 +106,8 @@ const unhandledPackets = new Set();
 // SoundList.Revive in the native client (Client/MirSounds/SoundList.cs).
 const REVIVE_SOUND = 20791;
 window.__unhandledPackets = unhandledPackets;
-const inventory = new InventoryUI(() => state.user, (index) => state.items.get(index), send);
+const inventory = new InventoryUI(() => state.user, (index) => state.items.get(index), send,
+  () => characterStats.current());
 const npc = new NPCDialog(send);
 const shop = new Shop(() => state.user, (index) => state.items.get(index), send);
 const craft = new CraftPanel(() => state.user, (index) => state.items.get(index),
@@ -515,7 +518,7 @@ function receive(type, p) {
     case "MapInformation":
       gameAudio.clearEffects();
       gameAudio.setMusic(p.Music);
-      if (type === "MapChanged" && state.user) resetMotion(state.user, p.Location, p.Direction);
+      if (type === "MapChanged" && state.user) { resetMotion(state.user, p.Location, p.Direction); updateHud(); }
       world.minimap.setInfo(p);
       // 165 of this pack's maps declare themselves dark, and a map set to Normal follows
       // the server's own clock instead (GameScene.cs:10589).
@@ -1308,6 +1311,19 @@ $("chat").addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape") { e.preventDefault(); $("chat").blur(); }
 });
+const uiSize = $("ui-size");
+uiSize.value = localStorage.getItem("crystal-ui-size") || "0";
+if (!uiSize.value) uiSize.value = "0";
+function applyUiScale() {
+  const ui = uiScale(innerWidth, innerHeight, Number(uiSize.value));
+  document.documentElement.style.setProperty("--ui", String(ui));
+  world.setUiScale(ui);
+}
+uiSize.onchange = () => { localStorage.setItem("crystal-ui-size", uiSize.value); uiSize.blur(); applyUiScale(); };
+window.addEventListener("resize", applyUiScale);
+applyUiScale();
+for (const id of ["skills-panel", "inventory", "equipment", "map-panel", "npc-panel", "trade-window", "refine-panel",
+  "group-panel", "relation-panel", "inspect-panel"]) makeDraggable($(id));
 const keys = new Set();
 window.addEventListener("keydown", (e) => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) || !state.inWorld)
@@ -1326,10 +1342,10 @@ window.addEventListener("keydown", (e) => {
     state.path = []; state.destination = null; state.pickupTarget = false;
     world.attackInput.pointer = pointer; world.attackInput.held = held; world.attackInput.shift = shift; world.attackInput.alt = alt;
   }
-  // F1..F8 are keys 1..8 and Ctrl+F1..F8 are 9..16, matching AssignKeyPanel's two rows.
-  if (/^f[1-8]$/.test(key) && !e.metaKey && !e.altKey) {
+  const slot = slotForKey(e);
+  if (slot) {
     e.preventDefault();
-    if (!e.repeat) skills.hotkey(Number(key.slice(1)) + (e.ctrlKey ? 8 : 0));
+    if (!e.repeat) skills.hotkey(slot);
     return;
   }
   if (

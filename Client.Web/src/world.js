@@ -1,6 +1,6 @@
 import { Application, Container, Sprite, Text, Assets, Graphics, RenderTexture, Texture } from "pixi.js";
 import PF from "pathfinding";
-import { motionPosition, worldScale, canPath, walkingPath, singleDetourStep } from "./movement.js";
+import { motionPosition, worldScale, canPath, walkingPath, singleDetourStep, directionTo } from "./movement.js";
 import { textureBytes, textureEvictions } from "./texture-budget.js";
 import { hitSprite, tileDistance, deathFrame } from "./combat.js";
 import { hairLayer, weaponLayer, wingLayer, transformLayer, transformAction } from "./appearance.js";
@@ -11,6 +11,7 @@ import { Footsteps } from "./footsteps.js";
 import { Doors } from "./doors.js";
 import { glintStyle, glintPhase } from "./item-glint.js";
 import { mapAnimation, mapEffectFrame, mapPlacement, tileAnimationFrame } from "./map-effects.js";
+import { worldTextScale } from "./ui-scale.js";
 import { TEXT_SIZE, PLAYER_NAME_SIZE, showName, nameTop, nameColour, frameIndex, transitionFrame, hydraOverlay, npcIdleAction, entityDepth, assetScale } from "./entity-presentation.js";
 import { spellObject, spellObjectFrame, spellObjectEffects, SPELL_OBJECT_SOUNDS } from "./spell-object.js";
 import { objectEffects } from "./object-effect.js";
@@ -50,13 +51,9 @@ export const directions = [
   [-1, 0],
   [-1, -1],
 ];
-export function directionTo(from, to) {
-  return directions.findIndex(
-    ([x, y]) =>
-      x === Math.sign(to.X - from.X) && y === Math.sign(to.Y - from.Y),
-  );
-}
+export { directionTo };
 
+const FONT = '"PingFang SC", "Microsoft YaHei", system-ui, Arial, sans-serif';
 export class World {
   constructor(host, onClick) {
     this.host = host;
@@ -84,6 +81,7 @@ export class World {
     this.doors = new Doors(null);
     this.minimap = new Minimap(document.getElementById("minimap-canvas"));
   }
+  textScale = worldTextScale(1);
   async init() {
     this.app = new Application();
     await this.app.init({
@@ -111,7 +109,10 @@ export class World {
     this.lightLayer = new Sprite();
     this.lightLayer.blendMode = "multiply";
     this.lightLayer.visible = false;
-    this.app.stage.addChild(this.floor, this.objects, this.lightLayer);
+    // Names, chat, damage and health sit above the night, or they darken with the ground.
+    this.overlay = new Container();
+    this.overlay.sortableChildren = true;
+    this.app.stage.addChild(this.floor, this.objects, this.lightLayer, this.overlay);
     this.app.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     this.app.canvas.addEventListener("pointermove", (e) => {
       this.hoverPointer = { clientX: e.clientX, clientY: e.clientY };
@@ -457,6 +458,7 @@ export class World {
       this.textures.set(key, null);
       this.queue[priority ? "unshift" : "push"]({
         key,
+        frame: [library, index],
         url: `/assets/frame?library=${encodeURIComponent(library)}&index=${index}`,
       });
       this.pump();
@@ -474,7 +476,10 @@ export class World {
       this.active++;
       Assets.load({ src: item.url, loadParser: "loadTextures" })
         .then((texture) => {
-          texture.source.scaleMode = "nearest";
+          // An HD frame has pixels to spare, so it is filtered; the original art is not,
+          // because filtering it only trades blocks for blur.
+          const [library, index] = item.frame;
+          texture.source.scaleMode = assetScale(texture, this.manifests.get(library)?.frames[index]) < 1 ? "linear" : "nearest";
           this.textures.set(item.key, texture);
         })
         .catch(() => { this.failedTextures.add(item.key); })
@@ -503,8 +508,11 @@ export class World {
       sprite.assetScale = assetScale(texture, frame);
       sprite.scale.set(sprite.assetScale);
     } else frame = sprite.assetFrame;
-    sprite.x = Math.round(x + (offset ? frame.x : 0));
-    sprite.y = Math.round(y + (offset ? frame.y : 0) - (up ? frame.height : 0));
+    // Actors move between world pixels, and a world pixel is several screen pixels wide: they
+    // snap to the screen's grid. Scenery stays on whole world pixels so tiles keep meeting.
+    const grid = key.startsWith("entity:") ? this.pixelGrid || 1 : 1;
+    sprite.x = Math.round((x + (offset ? frame.x : 0)) * grid) / grid;
+    sprite.y = Math.round((y + (offset ? frame.y : 0) - (up ? frame.height : 0)) * grid) / grid;
     sprite.zIndex = z;
     sprite.visible = true;
     sprite.seen = this.tick;
@@ -611,11 +619,17 @@ export class World {
     const scale = worldScale(this.app.screen.width, this.app.screen.height);
     this.floor.scale.set(scale);
     this.objects.scale.set(scale);
+    // Whole device pixels, not CSS pixels: on a Retina screen the latter made every walk
+    // alternate between steps of 6 and 8.
+    const dpr = this.app.renderer.resolution;
+    this.pixelGrid = scale * dpr;
     this.floor.position.set(
-      Math.round(this.app.screen.width / 2 - (ux * 48 + 24) * scale),
-      Math.round(this.app.screen.height / 2 - (uy * 32 + 16) * scale),
+      Math.round((this.app.screen.width / 2 - (ux * 48 + 24) * scale) * dpr) / dpr,
+      Math.round((this.app.screen.height / 2 - (uy * 32 + 16) * scale) * dpr) / dpr,
     );
     this.objects.position.copyFrom(this.floor.position);
+    this.overlay.scale.set(scale);
+    this.overlay.position.copyFrom(this.floor.position);
     const rect = this.app.canvas.getBoundingClientRect();
     const pointer = this.hoverPointer && { X: (this.hoverPointer.clientX - rect.left - this.objects.x) / scale,
       Y: (this.hoverPointer.clientY - rect.top - this.objects.y) / scale };
@@ -892,7 +906,7 @@ export class World {
       if (e.kind === "monster" && !e.Dead && now < (e.healthUntil || 0)) {
         const key = `health:${e.ObjectID}`;
         let bar = this.nodes.get(key);
-        if (!bar) { bar = new Graphics(); this.objects.addChild(bar); this.nodes.set(key, bar); }
+        if (!bar) { bar = new Graphics(); this.overlay.addChild(bar); this.nodes.set(key, bar); }
         bar.clear().rect(-21, 0, 42, 5).fill(0x172018)
           .rect(-20, 1, 40 * e.healthPercent / 100, 3).fill(0xc46c60);
         bar.position.set(x + 24, y - 58); bar.zIndex = y + 101; bar.seen = this.tick;
@@ -905,10 +919,10 @@ export class World {
         let label = this.labels.get(e.ObjectID);
         if (!label) {
           label = new Text({text:e.kind === "monster" ? (e.Name || "").replaceAll("_", "\n") : e.Name || "",
-            style:{fontFamily:"Arial, sans-serif",fontSize:e.kind === "player" ? PLAYER_NAME_SIZE : TEXT_SIZE,align:"center",
+            style:{fontFamily:FONT,fontSize:(e.kind === "player" ? PLAYER_NAME_SIZE : TEXT_SIZE) * this.textScale,align:"center",
               fill:nameColour(e),
               stroke:{color:"#000000",width:2}},resolution:2});
-          label.anchor.set(0.5,0); this.objects.addChild(label); this.labels.set(e.ObjectID,label);
+          label.anchor.set(0.5,0); this.overlay.addChild(label); this.labels.set(e.ObjectID,label);
         }
         // S.ObjectColourChanged arrives long after the label was made -- a player crosses
         // 200 PK points and goes red where they stand -- so the fill is re-read every frame
@@ -927,7 +941,7 @@ export class World {
       if (dots.length) {
         const key = `poison:${e.ObjectID}`;
         let marks = this.nodes.get(key);
-        if (!marks) { marks = new Graphics(); this.objects.addChild(marks); this.nodes.set(key, marks); }
+        if (!marks) { marks = new Graphics(); this.overlay.addChild(marks); this.nodes.set(key, marks); }
         marks.clear();
         dots.forEach((colour, i) => {
           marks.rect(i * 5, 0, 6, 6).fill(0x000000);
@@ -942,9 +956,9 @@ export class World {
         const key = `chat:${e.ObjectID}`;
         let chat = this.nodes.get(key);
         if (!chat) {
-          chat = new Text({text:e.chatText, style:{fontFamily:"Arial, sans-serif",fontSize:TEXT_SIZE,
-            fill:"#ffffff",stroke:{color:"#000000",width:2},wordWrap:true,wordWrapWidth:200,align:"center"},resolution:2});
-          chat.anchor.set(0.5,1); this.objects.addChild(chat); this.nodes.set(key,chat);
+          chat = new Text({text:e.chatText, style:{fontFamily:FONT,fontSize:TEXT_SIZE * this.textScale,
+            fill:"#ffffff",stroke:{color:"#000000",width:2},wordWrap:true,wordWrapWidth:200 * this.textScale,align:"center"},resolution:2});
+          chat.anchor.set(0.5,1); this.overlay.addChild(chat); this.nodes.set(key,chat);
         }
         if (chat.text !== e.chatText) chat.text = e.chatText;
         chat.scale.set(1 / scale); chat.position.set(x + 24, actorTop - 20 / scale);
@@ -1013,10 +1027,10 @@ export class World {
       let text = this.nodes.get(key);
       if (!text) {
         text = new Text({ text: event.Type === 1 ? "MISS" : String(Math.abs(event.Damage)),
-          style: { fontFamily: "Arial, sans-serif", fontSize: TEXT_SIZE,
+          style: { fontFamily: FONT, fontSize: TEXT_SIZE * 1.25 * this.textScale,
             fontWeight: "bold", fill: event.Type === 2 ? "#ffe09b" : event.ObjectID === u.ObjectID ? "#ff9187" : "#fff1d5",
             stroke: { color: "#000000", width: 2 } }, resolution: 2 });
-        text.anchor.set(0.5, 1); this.objects.addChild(text); this.nodes.set(key, text);
+        text.anchor.set(0.5, 1); this.overlay.addChild(text); this.nodes.set(key, text);
       }
       const elapsed = now - event.started;
       text.scale.set(1 / scale);
@@ -1034,7 +1048,13 @@ export class World {
         node.destroy();
         this.labels.delete(key);
       }
-    this.trimTextures();
+    // Twice a second is plenty: this walks every texture held.
+    if (this.tick % 30 === 0) this.trimTextures();
+  }
+  setUiScale(ui) {
+    this.textScale = worldTextScale(ui);
+    for (const label of this.labels?.values() || []) label.destroy();
+    this.labels?.clear();
   }
   /// <summary>The night, and the holes the actors' own lights burn in it.</summary>
   // Native clears a full-screen target to the ambient colour, blends one soft ellipse per

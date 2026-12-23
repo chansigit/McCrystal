@@ -9,10 +9,20 @@ export function fitMap(image, width, height) {
   return { x: (width - image.width * scale) / 2, y: (height - image.height * scale) / 2,
     width: image.width * scale, height: image.height * scale, scale };
 }
+// Backing pixels per canvas unit: both maps are drawn in the units they were laid out in and
+// shown larger than that on any Retina screen.
+const SHARP = 3;
+function surface(canvas) {
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(SHARP, 0, 0, SHARP, 0, 0);
+  return { ctx, width: canvas.width / SHARP, height: canvas.height / SHARP };
+}
 export class Minimap {
   constructor(canvas) {
     this.canvas = canvas; this.lastDraw = 0; this.images = new Map(); this.records = new Map();
-    this.panel = $("map-panel"); this.large = $("large-map"); this.alpha = 1; this.mode = "area";
+    this.panel = $("map-panel"); this.large = $("large-map");
+    for (const each of [canvas, this.large]) { each.width *= SHARP; each.height *= SHARP; }
+    this.alpha = 1; this.mode = "area";
     $("open-map").onclick = () => this.toggle();
     $("close-map").onclick = () => { this.panel.hidden = true; };
     $("map-area").onclick = () => this.select(this.info?.MapIndex);
@@ -93,13 +103,14 @@ export class Minimap {
     return this.images.get(key);
   }
   paint(ctx, image, source, destination, alpha) {
-    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    const width = ctx.canvas.width / SHARP, height = ctx.canvas.height / SHARP;
+    ctx.clearRect(0, 0, width, height);
     if (!image?.naturalWidth) {
       ctx.fillStyle = "#e5e9de"; ctx.font = "14px sans-serif"; ctx.textAlign = "center";
-      ctx.fillText(!image || image.failed ? "暂无地图资源" : "载入地图…", ctx.canvas.width / 2, ctx.canvas.height / 2);
+      ctx.fillText(!image || image.failed ? "暂无地图资源" : "载入地图…", width / 2, height / 2);
       return false;
     }
-    ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
     ctx.drawImage(image, source.x, source.y, source.width, source.height, destination.x, destination.y, destination.width, destination.height);
     ctx.globalAlpha = 1; return true;
   }
@@ -107,7 +118,7 @@ export class Minimap {
     for (const e of objects) {
       if (!e.Location || e.Hidden || e.Dead || e.Sneaking || e.kind === "item") continue;
       const p = transform(e.Location);
-      if (p.x < 0 || p.y < 0 || p.x > ctx.canvas.width || p.y > ctx.canvas.height) continue;
+      if (p.x < 0 || p.y < 0 || p.x > ctx.canvas.width / SHARP || p.y > ctx.canvas.height / SHARP) continue;
       ctx.fillStyle = e === user ? "#ffe066" : e.kind === "npc" ? "#67d9ff" : e.kind === "monster" ? "#ef7774" : "#f3f4ef";
       ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
       if (e === user) {
@@ -123,8 +134,8 @@ export class Minimap {
     if (!this.canvas.hidden) {
       const dimensions = { width: image?.naturalWidth || 120, height: image?.naturalHeight || 108 };
       const source = radarRect(dimensions, map, user.Location);
-      const target = { x: 0, y: 0, width: this.canvas.width, height: this.canvas.height };
-      const ctx = this.canvas.getContext("2d");
+      const { ctx, width, height } = surface(this.canvas);
+      const target = { x: 0, y: 0, width, height };
       if (this.paint(ctx, image, source, target, this.radarAlpha || 1)) {
         const transform = (p) => ({ x: (p.X * dimensions.width / map.width - source.x) * target.width / source.width,
           y: (p.Y * dimensions.height / map.height - source.y) * target.height / source.height });
@@ -132,11 +143,11 @@ export class Minimap {
       }
     }
     if (this.panel.hidden) return;
-    const ctx = this.large.getContext("2d");
+    const { ctx, width, height } = surface(this.large);
     if (this.mode === "world") {
       const image = this.image("Prguse2", 1360);
       const dimensions = { width: image?.naturalWidth || 740, height: image?.naturalHeight || 500 };
-      const fit = fitMap(dimensions, this.large.width, this.large.height);
+      const fit = fitMap(dimensions, width, height);
       this.layout = { fit, dimensions };
       this.paint(ctx, image, { x: 0, y: 0, ...dimensions }, fit, this.alpha);
       if (this.hovered) {
@@ -149,7 +160,7 @@ export class Minimap {
       ? { Width: map.width, Height: map.height, BigMap: this.info.BigMap } : null);
     const imageLarge = this.image("MMap", record?.BigMap);
     const dimensions = { width: imageLarge?.naturalWidth || 740, height: imageLarge?.naturalHeight || 500 };
-    const fit = fitMap(dimensions, this.large.width, this.large.height);
+    const fit = fitMap(dimensions, width, height);
     this.layout = { fit, record };
     if (!this.paint(ctx, imageLarge, { x: 0, y: 0, ...dimensions }, fit, this.alpha) || !record) return;
     const transform = (p) => ({ x: fit.x + p.X / record.Width * fit.width, y: fit.y + p.Y / record.Height * fit.height });
@@ -167,8 +178,8 @@ export class Minimap {
   hover(event) {
     if (!this.layout) return;
     const bounds = this.large.getBoundingClientRect(), { fit, record } = this.layout;
-    const x = (event.clientX - bounds.left) / bounds.width * this.large.width;
-    const y = (event.clientY - bounds.top) / bounds.height * this.large.height;
+    const x = (event.clientX - bounds.left) / bounds.width * this.large.width / SHARP;
+    const y = (event.clientY - bounds.top) / bounds.height * this.large.height / SHARP;
     this.hovered = null;
     if (this.mode === "world") {
       this.hovered = (this.setup?.Icons || []).find((icon) => {
