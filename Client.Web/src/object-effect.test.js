@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { objectEffects } from "./object-effect.js";
-import { direction16, missileDuration, createMissile } from "./missile.js";
+import { direction16, missileDuration, createMissile, createMonsterMissile } from "./missile.js";
 
 const packet = (Effect, extra = {}) => ({ ObjectID: 1, Effect, EffectType: 0, DelayTime: 0, Time: 0, ...extra });
 const source = { ObjectID: 1, Direction: 0, Location: { X: 5, Y: 5 } };
@@ -90,4 +90,18 @@ test("FireBounce is the one projectile, and it lands an impact on its target", (
   assert.deepEqual(missile.impact.effect, ["Magic", 570, 10, 600]);
   assert.equal(createMissile(31, source, { ObjectID: 2, Location: { X: 1, Y: 1 } }), null);
   assert.equal(createMissile(46, source, null), null);
+});
+
+test("the monsters that throw something throw what native draws", () => {
+  const far = { ObjectID: 2, Location: { X: 5, Y: 0 } };
+  const thrown = (Image) => createMonsterMissile({ ...source, kind: "monster", Image }, far);
+  for (const [image, library, count] of [[24, "Monster/024", 3], [28, "Monster/028", 3], [64, "Monster/064", 1], [92, "Monster/064", 1]]) {
+    const missile = thrown(image);
+    assert.deepEqual([missile.library, missile.start, missile.count, missile.skip, missile.delay, missile.duration],
+      [library, 224, count, 0, 400, 250]);
+  }
+  assert.equal(thrown(64).sound, 646);
+  assert.equal(thrown(54), null);
+  assert.equal(createMonsterMissile({ ...source, kind: "player", Image: 28 }, far), null);
+  assert.equal(createMonsterMissile({ ...source, kind: "monster", Image: 28 }, undefined), null);
 });

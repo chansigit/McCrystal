@@ -65,7 +65,7 @@ public static class Program
         // the same [goods] block a shop uses to declare what it sells, and only the set of
         // recipe products tells the two apart.
         var recipes = RecipeStage.Convert(geeM2.MakeItemPath, items.Items);
-        var npcs = NpcStage.Convert(geeM2.Merchants(), geeM2.SpecialNpcs(), geeM2.ScriptDirectory,
+        var npcs = NpcStage.Convert(geeM2.Merchants(), geeM2.SpecialNpcs(), geeM2.ScriptDirectory, geeM2.SpecialScriptDirectory,
             maps.Maps, items.Items, recipes.Products);
         // The sprite and AI tables sit beside the manifest, not inside Envir: they are the
         // import's own working notes rather than content the server reads.

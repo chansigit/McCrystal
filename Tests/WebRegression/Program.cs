@@ -538,6 +538,37 @@ Check(Parse("""{"type":"DelMember","data":{"Name":"Someone"}}""") is ClientPacke
 Check(Parse("""{"type":"GroupInvite","data":{"AcceptInvite":false}}""") is ClientPackets.GroupInvite, "Party invite answer accepted");
 Check(Parse("""{"type":"SwitchGroup","data":{"AllowGroup":false}}""") is ClientPackets.SwitchGroup, "Grouping toggle accepted");
 
+// Guilds.
+Check(((ClientPackets.GuildNameReturn)Parse("""{"type":"GuildNameReturn","data":{"Name":"测试行会"}}""")).Name == "测试行会" &&
+    ((ClientPackets.GuildNameReturn)Parse("""{"type":"GuildNameReturn","data":{"Name":""}}""")).Name == "",
+    "A guild name, or none, answers the King");
+foreach (var name in new[] { "ab", "a b c", "abc\\\\d", "abc[x]", "abcdefghijklmnopqrstu", "abc\\n" })
+    Reject($"{{\"type\":\"GuildNameReturn\",\"data\":{{\"Name\":\"{name}\"}}}}", $"Guild name {name} rejected");
+Reject("""{"type":"GuildNameReturn","data":{"Name":null}}""", "Null guild name rejected");
+Check(((ClientPackets.GuildWarReturn)Parse("""{"type":"GuildWarReturn","data":{"Name":"对手行会"}}""")).Name == "对手行会", "A guild war names the other guild");
+Reject("""{"type":"GuildWarReturn","data":{"Name":""}}""", "Guild war on nobody rejected");
+Check(((ClientPackets.GuildInvite)Parse("""{"type":"GuildInvite","data":{"AcceptInvite":true}}""")).AcceptInvite, "Guild invite answer accepted");
+Check(((ClientPackets.RequestGuildInfo)Parse("""{"type":"RequestGuildInfo","data":{"Type":1}}""")).Type == 1, "Guild member list request accepted");
+Reject("""{"type":"RequestGuildInfo","data":{"Type":2}}""", "Unknown guild request rejected");
+string GuildEdit(int type, string name, string rank) =>
+    $"{{\"type\":\"EditGuildMember\",\"data\":{{\"ChangeType\":{type},\"Name\":\"{name}\",\"RankIndex\":1,\"RankName\":\"{rank}\"}}}}";
+foreach (var (type, name, rank) in new[] { (0, "Someone", ""), (1, "Someone", ""), (2, "Someone", "副会长"), (3, "", "副会长"), (4, "", ""), (5, "true", "7") })
+    Check(Parse(GuildEdit(type, name, rank)) is ClientPackets.EditGuildMember edit && edit.ChangeType == type && edit.Name == name &&
+        edit.RankName == rank && edit.RankIndex == 1, $"Guild edit {type} accepted");
+foreach (var (type, name, rank) in new[] { (0, "", ""), (1, "a b", ""), (3, "", "ab"), (3, "", "ab\\\\cd"), (5, "yes", "1"), (5, "true", "8"), (5, "true", ""), (6, "Someone", "") })
+    Reject(GuildEdit(type, name, rank), $"Guild edit {type} '{name}' '{rank}' rejected");
+Reject("""{"type":"EditGuildMember","data":{"ChangeType":4,"RankName":null}}""", "Guild edit with a null rank rejected");
+Check(((ClientPackets.EditGuildNotice)Parse("""{"type":"EditGuildNotice","data":{"notice":["第一行","","第三行"]}}""")).notice.Count == 3, "Guild notice keeps its lines");
+Reject("""{"type":"EditGuildNotice","data":{"notice":null}}""", "Null guild notice rejected");
+Reject("""{"type":"EditGuildNotice","data":{"notice":["a",null]}}""", "Guild notice with a null line rejected");
+Reject($"{{\"type\":\"EditGuildNotice\",\"data\":{{\"notice\":[{string.Join(",", Enumerable.Repeat("\"\"", 201))}]}}}}", "Guild notice over 200 lines rejected");
+Check(((ClientPackets.GuildStorageGoldChange)Parse("""{"type":"GuildStorageGoldChange","data":{"Type":1,"Amount":500}}""")).Amount == 500, "Guild gold accepted");
+Reject("""{"type":"GuildStorageGoldChange","data":{"Type":2,"Amount":500}}""", "Unknown guild gold change rejected");
+Reject("""{"type":"GuildStorageGoldChange","data":{"Type":0,"Amount":0}}""", "Guild gold of nothing rejected");
+Check(((ClientPackets.GuildStorageItemChange)Parse("""{"type":"GuildStorageItemChange","data":{"Type":1,"From":3,"To":9}}""")).To == 9, "Guild storage transfer accepted");
+Reject("""{"type":"GuildStorageItemChange","data":{"Type":0,"From":-1,"To":0}}""", "Negative guild storage slot rejected");
+Reject("""{"type":"GuildStorageItemChange","data":{"Type":4,"From":0,"To":0}}""", "Unknown guild storage change rejected");
+
 Check(((ClientPackets.AddMentor)Parse("""{"type":"AddMentor","data":{"Name":"Someone"}}""")).Name == "Someone",
     "A mentor request carries the character name");
 Reject("""{"type":"AddMentor","data":{"Name":"a b"}}""", "Mentor request with an invalid name rejected");

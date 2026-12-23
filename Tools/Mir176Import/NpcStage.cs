@@ -87,6 +87,7 @@ public static class NpcStage
         ["OWNERGUILD"] = "OWNERGUILD",
         ["LORD"] = "LORD",
         ["UPGRADEWEAPONFEE"] = "UPGRADEWEAPONFEE",
+        ["GUILDWARFEE"] = "GUILDWARFEE",
     };
 
     // Emitted with a translation whose numbers this tool could not confirm, so the report
@@ -99,8 +100,19 @@ public static class NpcStage
 
     private const string GoldName = "金币";
 
+    // The King's script asks for a name with M2's @@ input pages. Crystal has a page of its
+    // own for each, which sends the client a request for the name. The castle's official and
+    // 老人 talk about sieges and castle funds, which Crystal has no page for, so they stay
+    // empty until those exist.
+    private const string King = "国王";
+    private static readonly Dictionary<string, string> KingPages = new()
+    {
+        ["@@buildguildnow"] = "@CREATEGUILD",
+        ["@@guildwar"] = "@REQUESTWAR",
+    };
+
     public static Result Convert(List<Merchant> merchants, List<SpecialNpc> specials,
-        string scriptDirectory, List<MapInfo> maps, List<ItemInfo> items, HashSet<string> recipeProducts)
+        string scriptDirectory, string specialDirectory, List<MapInfo> maps, List<ItemInfo> items, HashSet<string> recipeProducts)
     {
         var report = new StringBuilder();
         var npcs = new List<NPCInfo>();
@@ -191,8 +203,8 @@ public static class NpcStage
         }
 
         // Npcs.txt places three NPCs the engine drives itself. Crystal has no equivalent
-        // hook, so each becomes an ordinary NPC pointing at the matching market_def script
-        // when one exists and at an empty page when it does not.
+        // hook, so each becomes an ordinary NPC. The King keeps his Npc_def script, which is
+        // where a guild is founded; the other two get an empty page.
         foreach (var special in specials)
         {
             if (!mapIndex.TryGetValue(special.MapFile, out int map))
@@ -204,8 +216,21 @@ public static class NpcStage
                 continue;
 
             string fileName = $"Special-{special.Race}-{special.MapFile}";
-            scripts.Add(new Script(fileName + ".txt",
-                $"[@MAIN]\n{special.Name}\n \n<关闭/@exit>\n"));
+            string specialScript = Path.Combine(specialDirectory, $"{special.Name}-{special.MapFile}.txt");
+            string text = $"[@MAIN]\n{special.Name}\n \n<关闭/@exit>\n";
+            if (special.Name == King && File.Exists(specialScript))
+            {
+                var lines = GeeM2Source.ReadGbk(specialScript).Select(line =>
+                    KingPages.Aggregate(line, (current, page) => current.Replace(page.Key, page.Value))).ToList();
+                var translated = Translate(lines, itemNames, recipeProducts);
+                foreach (var (variable, count) in translated.UnknownVariables)
+                    unknownVariables[variable] = unknownVariables.GetValueOrDefault(variable) + count;
+                callbackPages += translated.EngineCallbackPages;
+                foreach (var target in DanglingLinks(translated.Text))
+                    dangling[$"{Path.GetFileName(specialScript)} → {target}"] = 1;
+                text = translated.Text;
+            }
+            scripts.Add(new Script(fileName + ".txt", text));
             npcs.Add(new NPCInfo
             {
                 Index = npcs.Count + 1,
@@ -647,7 +672,7 @@ public static class NpcStage
     {
         "@exit", "@main", "@buy", "@sell", "@repair", "@srepair", "@storage", "@buyback",
         "@buysell", "@back", "@close", "@craft", "@refine", "@refinecollect",
-        "@refinecheck", "@market", "@consign",
+        "@refinecheck", "@market", "@consign", "@createguild", "@requestwar",
     };
 
     /// <summary>Link targets no page in the same script declares. Every one found is either

@@ -84,11 +84,15 @@ the buff. Crystal's own equivalent is a Potion with Shape 3. Found by reading th
 drinking one. Changing it changes what characters can do, so the simulation baselines would
 need running again.
 
-### 行会 and 沙巴克 (deprioritised by the user, not cancelled)
+### 沙巴克 (deprioritised by the user, not cancelled)
 
-Creating a guild (the King on `0122`, 100万 gold plus a 沃玛号角), applying for a guild
-war, the 17 castle shop surcharges the import bound to Sabuk, and seeing the refine
-window end to end -- all of it needs an owning guild before it can be exercised.
+Guilds work: the King on `0122` founds one for 100万 gold and a 沃玛号角 and declares guild
+wars, and the web client has a guild window (notice, members, ranks, vault). Guild buffs
+are left out because 1.76 has none, and there is no way to make an alliance.
+
+Still open: sieges, the castle official's script on `0150`, the 17 castle shop surcharges
+the import bound to Sabuk, and seeing the refine window end to end. They need a guild that
+owns the castle.
 
 ## Deliberately not building
 
@@ -171,6 +175,14 @@ typo that reads only one way.
   51 it lists are now respawns, facing the way the file says.
 - **Held weapons** were numbered by 1.76's `Shape`, which is not the order of Crystal's
   `CWeapon`. `ItemStage.HeldArt` maps them by bag icon, checked against `classic`.
+- **Level-40 suits** showed a robe, a scroll or a flame in the bag and on the character panel:
+  Crystal keeps their icons at 590-592 and 600-602, not 85-90 (`ItemStage.MovedIcons`). The
+  other 244 item icons were looked over and are right.
+- **Monster sounds** in the web client were only appear, attack, flinch and death. It now also
+  plays the swing (+4), the second to fifth attacks (+6 to +9), the ranged attacks and popups
+  with a sound of their own, and the hit of the attacker's weapon. The bats sounded wrong
+  because of their old sprite. Still missing: footfalls and death thuds of a few monsters, and
+  the zombies' rising sound, which is not in the client's sound folder.
 - **Doors** never opened: the server read a 12-byte cell's door from byte 8 instead of 6.
 - **`DropRate`** was 0.5 in the pack's `Setup.ini`, which halved every chance in the drop
   tables, certain ones included: half of all carcasses held nothing. It is 1 now.

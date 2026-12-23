@@ -62,9 +62,11 @@ export class GameAudio {
   load(id) {
     if (!this.buffers.has(id)) {
       this.buffers.set(id, fetch(`/assets/sound?id=${id}`).then((response) => {
+        // Many monsters have no swing in the sound folder; asking once is enough.
+        if (response.status === 404) return null;
         if (!response.ok) throw new Error("Missing sound");
         return response.arrayBuffer();
-      }).then((data) => this.context.decodeAudioData(data)).catch(() => {
+      }).then((data) => data && this.context.decodeAudioData(data)).catch(() => {
         // Not remembered: a server that was restarting would leave the sound silent for good.
         this.buffers.delete(id);
         return null;

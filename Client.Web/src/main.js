@@ -18,6 +18,7 @@ import {
   Handshake,
   Search,
   HeartHandshake,
+  Shield,
 } from "lucide";
 import { World, directions, directionTo } from "./world.js";
 import { movementLength, beginMotion, resetMotion, MOVE_INTERVAL, blockedTurn } from "./movement.js";
@@ -38,13 +39,14 @@ import { InspectPanel } from "./inspect.js";
 import { NPCTrade } from "./npc-trade.js";
 import { PlayerTrade } from "./player-trade.js";
 import { GroupPanel } from "./group.js";
+import { GuildPanel } from "./guild.js";
 import { RelationPanel } from "./relations.js";
 import { BuffBar } from "./buffs.js";
 import { RefinePanel } from "./refine.js";
 import { StorageUI } from "./storage.js";
 import { ReviveOverlay } from "./revive.js";
 import { CharacterScreen, CLASS_NAMES } from "./characters.js";
-import { actorSound, audible } from "./sound-events.js";
+import { actorSound, audible, monsterAttackSounds, weaponHitSound } from "./sound-events.js";
 import { Vitals } from "./vitals.js";
 import { ExperienceBar } from "./experience.js";
 import { WeightBar } from "./weight.js";
@@ -76,6 +78,7 @@ const icons = {
   Handshake,
   Search,
   HeartHandshake,
+  Shield,
 };
 createIcons({ icons });
 const gameAudio = new GameAudio();
@@ -124,6 +127,8 @@ const characterStats = new CharacterStats(() => state.user, () => state.items);
 const playerTrade = new PlayerTrade(() => state.user, (index) => state.items.get(index), send);
 const group = new GroupPanel(() => state.user, send);
 const relations = new RelationPanel(() => state.user, send);
+const guild = new GuildPanel(() => state.user, (index) => state.items.get(index), send,
+  (message) => send("Chat", { Message: message, LinkedItems: [] }), () => updateInventory());
 const buffBar = new BuffBar(() => state.user);
 const refine = new RefinePanel(() => state.user, (index) => state.items.get(index), send);
 const storage = new StorageUI(() => state.user, (index) => state.items.get(index), send);
@@ -314,6 +319,7 @@ function leaveWorld() {
   characterStats.reset();
   playerTrade.reset();
   group.reset();
+  guild.reset();
   relations.reset();
   buffBar.reset();
   refine.reset();
@@ -353,16 +359,22 @@ function playActorSound(actor, event) {
   const sound = actorSound(actor, event);
   if (sound !== null && audible(actor, state.user)) gameAudio.play(sound);
 }
+function playLater(sound, delay) {
+  if (!delay) { gameAudio.play(sound); return; }
+  const epoch = gameAudio.epoch;
+  // Fetched ahead, so it is ready on time; dropped if the map changes first.
+  if (gameAudio.context) gameAudio.load(sound);
+  setTimeout(() => { if (gameAudio.epoch === epoch) gameAudio.play(sound); }, delay);
+}
+function playAttack(actor, type, ranged) {
+  if (!audible(actor, state.user)) return;
+  for (const { sound, delay } of monsterAttackSounds(actor, type, ranged)) playLater(sound, delay);
+}
 function playCastSounds(caster, p) {
   if (!caster?.Location) return;
   const distance = p.Target ? Math.max(Math.abs(p.Target.X - caster.Location.X), Math.abs(p.Target.Y - caster.Location.Y)) : 0;
-  const epoch = gameAudio.epoch;
-  for (const { sound, delay } of castSounds(p.Spell, { gender: caster.Gender, cast: p.Cast, distance })) {
-    if (!delay) { gameAudio.play(sound); continue; }
-    // Fetched ahead, so it is ready on time; dropped if the map changes first.
-    if (gameAudio.context) gameAudio.load(sound);
-    setTimeout(() => { if (gameAudio.epoch === epoch) gameAudio.play(sound); }, delay);
-  }
+  for (const { sound, delay } of castSounds(p.Spell, { gender: caster.Gender, cast: p.Cast, distance }))
+    playLater(sound, delay);
 }
 function receive(type, p) {
   switch (type) {
@@ -432,6 +444,27 @@ function receive(type, p) {
     case "SendMemberLocation":
       group.receive(type, p);
       break;
+    // The King asks on a page of his own that says nothing.
+    case "GuildNameRequest":
+    case "GuildRequestWar":
+      npc.close();
+      guild.receive(type, p);
+      break;
+    case "GuildInvite":
+    case "GuildStatus":
+    case "GuildExpGain":
+    case "GuildNoticeChange":
+    case "GuildMemberChange":
+    case "GuildStorageGoldChange":
+    case "GuildStorageList":
+    case "GuildStorageItemChange":
+      guild.receive(type, p);
+      break;
+    case "ObjectGuildNameChanged": {
+      const member = world.entities.get(p.ObjectID);
+      if (member) member.GuildName = p.GuildName;
+      break;
+    }
     case "NPCSell":
     case "NPCSRepair":
     case "NPCRepair":
@@ -752,7 +785,7 @@ function receive(type, p) {
       if (o) {
         o.Direction = p.Direction;
         if (beginAttackAnimation(o, performance.now(), attackAction(o, p.Type))) {
-          playActorSound(o, "attack");
+          playAttack(o, p.Type, false);
           const art = o.kind === "player" && audible(o, state.user) ? swingSound(p.Spell, o.Gender) : null;
           if (art !== null) gameAudio.play(art);
         }
@@ -766,7 +799,9 @@ function receive(type, p) {
       if (o) {
         o.Direction = p.Direction;
         if (beginAttackAnimation(o, performance.now(), rangeAttackAction(o, p.Type)))
-          playActorSound(o, "attack");
+          playAttack(o, p.Type, true);
+        const missile = world.addMonsterProjectile(o, p.TargetID, state.user);
+        if (missile?.sound && audible(o, state.user)) playLater(missile.sound, missile.delay);
       }
       break;
     }
@@ -868,6 +903,9 @@ function receive(type, p) {
         object.struckStartedAt = performance.now();
       }
       playActorSound(object, "struck");
+      const attacker = p.AttackerID === state.user?.ObjectID ? state.user : world.entities.get(p.AttackerID);
+      const hit = weaponHitSound(attacker);
+      if (hit !== null && audible(object, state.user)) gameAudio.play(hit);
       break;
     }
     // Poison arrives the same way, one packet to the poisoned player and one to the
@@ -1138,6 +1176,7 @@ function updateInventory() {
   playerTrade.render();
   refine.refresh();
   storage.refresh();
+  guild.render();
   inventory.render();
 }
 function cancelAttack() {
@@ -1269,6 +1308,7 @@ $("open-skills").onclick = () => {
 };
 $("close-skills").onclick = () => { $("skills-panel").hidden = true; };
 // The two panels share a place on screen, so opening one closes the other.
+$("open-guild").onclick = () => guild.toggle();
 $("open-group").onclick = () => { relations.close(); group.toggle(); };
 $("open-relations").onclick = () => { $("group-panel").hidden = true; relations.toggle(); };
 $("relation-close").onclick = () => relations.close();
@@ -1372,7 +1412,7 @@ uiSize.onchange = () => { localStorage.setItem("crystal-ui-size", uiSize.value);
 window.addEventListener("resize", applyUiScale);
 applyUiScale();
 for (const id of ["skills-panel", "inventory", "equipment", "map-panel", "npc-panel", "trade-window", "refine-panel",
-  "group-panel", "relation-panel", "inspect-panel"]) makeDraggable($(id));
+  "group-panel", "relation-panel", "guild-panel", "inspect-panel"]) makeDraggable($(id));
 const keys = new Set();
 // The skill key being held, by its physical key: letting go of Shift first changes e.key.
 let heldSkill = null;

@@ -948,13 +948,14 @@ progress::-moz-progress-bar {
   #open-skills:hover { background-image: url("/assets/frame?library=Prguse&index=1907"); }
   #open-skills:active { background-image: url("/assets/frame?library=Prguse&index=1908"); }
   #toggle-chat { left: 95.117%; background: url("/assets/frame?library=Prguse&index=1909") no-repeat; }
-  /* The native frame has no socket for these four, so they sit as plain buttons just above it.
+  /* The native frame has no socket for these five, so they sit as plain buttons just above it.
      Without a place of their own they all land, transparent, on the frame's left edge. */
-  #hud .actions :is(#open-group, #open-relations, #start-trade, #inspect-player) {
+  #hud .actions :is(#open-guild, #open-group, #open-relations, #start-trade, #inspect-player) {
     top: auto; bottom: calc(100% + 8px); width: 36px; height: 36px;
     color: #f1f4f3; background: #20362ae6; border: 1px solid #486553; border-radius: 4px;
   }
-  #hud .actions :is(#open-group, #open-relations, #start-trade, #inspect-player) svg { display: block; margin: auto; }
+  #hud .actions :is(#open-guild, #open-group, #open-relations, #start-trade, #inspect-player) svg { display: block; margin: auto; }
+  #open-guild { right: 188px; }
   #open-group { right: 144px; }
   #open-relations { right: 100px; }
   #start-trade { right: 56px; }
@@ -1208,6 +1209,45 @@ progress::-moz-progress-bar {
   .item-grid { grid-template-columns: repeat(6, 32px); }
 }
 .group-actions [hidden] { display: none; }
+#guild-panel {
+  position: fixed; z-index: 13; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(420px, calc(100% - 24px)); max-height: calc((100dvh / var(--ui)) - 120px); overflow: auto;
+  padding: 12px 14px; background: #17211af5; border: 1px solid #829879; border-radius: 6px;
+}
+#guild-panel[hidden], #guild-panel [hidden], #guild-invite[hidden], #guild-name-form[hidden] { display: none; }
+#guild-panel header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+#guild-panel h2 { flex: 1; font-size: 17px; margin: 0; }
+#guild-panel h3 { font-size: 14px; margin: 10px 0 4px; color: #e2cc92; }
+#guild-panel p { margin: 6px 0; font-size: 13px; color: #cfd8d4; }
+#guild-panel #guild-status { min-height: 18px; margin: 6px 0 0; color: #e2cc92; }
+#guild-panel textarea {
+  box-sizing: border-box; width: 100%; margin-top: 10px; padding: 6px 8px; font: inherit; font-size: 14px; resize: vertical;
+  color: #fff; background: #101917; border: 1px solid #849d977a; border-radius: 4px; text-shadow: none;
+}
+#guild-panel select, .guild-rank input:not([type="checkbox"]) {
+  min-height: 30px; padding: 0 6px; font: inherit; font-size: 13px; color: #fff;
+  background: #101917; border: 1px solid #849d977a; border-radius: 4px;
+}
+#guild-panel select { max-width: 130px; }
+.guild-offline { color: #8d9b96; }
+.guild-rank { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 8px; padding: 8px 0; border-bottom: 1px solid #486553; font-size: 13px; }
+.guild-rank input:not([type="checkbox"]) { grid-column: 1 / -1; }
+.guild-rank label { display: flex; align-items: center; gap: 4px; }
+#guild-item-grid, #guild-bag-grid { display: grid; grid-template-columns: repeat(10, 32px); gap: 1px; justify-content: start; }
+#guild-item-grid { max-height: 164px; overflow: auto; }
+#guild-invite, #guild-name-form {
+  position: fixed; z-index: 17; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  display: grid; justify-items: center; gap: 12px; width: min(320px, calc(100% - 24px));
+  padding: 20px 16px; background: #17211af5; border: 1px solid #829879; border-radius: 6px; text-align: center;
+}
+#guild-invite h2, #guild-name-form h2 { font-size: 17px; margin: 0; }
+#guild-name-form p { margin: 0; font-size: 13px; color: #cfd8d4; }
+#guild-name-form input {
+  box-sizing: border-box; width: 100%; height: 38px; padding: 0 10px; font: inherit; color: #fff;
+  background: #101917; border: 1px solid #849d977a; border-radius: 4px; text-shadow: none;
+}
+#guild-accept { color: #10241c; background: #76d1b6; }
+@media (max-width: 650px) { #guild-item-grid, #guild-bag-grid { grid-template-columns: repeat(auto-fill, 32px); } }
 #relation-invite { z-index: 16; }
 #buff-bar { position: fixed; top: 60px; left: 188px; display: flex; flex-wrap: wrap; gap: 4px; max-width: min(320px, calc(100% - 200px)); }
 #buff-bar[hidden] { display: none; }
