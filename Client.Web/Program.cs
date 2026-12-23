@@ -4,6 +4,8 @@ using Crystal.Web;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:5080");
+// An open game page would otherwise hold a stop up for the default 30 seconds.
+builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(3));
 
 // --server host:port, or MCCRYSTAL_GAME_SERVER, picks which pack's server to relay to.
 {
@@ -100,6 +102,7 @@ app.Map("/game", async context =>
         return;
     }
     using var socket = await context.WebSockets.AcceptWebSocketAsync();
-    await GameSession.Run(socket, Path.Combine(root, "Build/Client/Debug/Client.dll"), context.RequestAborted);
+    using var ending = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, app.Lifetime.ApplicationStopping);
+    await GameSession.Run(socket, Path.Combine(root, "Build/Client/Debug/Client.dll"), ending.Token);
 });
 app.Run();

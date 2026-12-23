@@ -3581,6 +3581,9 @@ namespace Server.MirEnvir
             Heroes.Clear();
             MonsterCount = 0;
 
+            // Frees the previous world on a reboot; a stop that ends the process need not wait for it.
+            GC.Collect();
+
             LoadDB();
 
             BuffInfoList.Clear();
@@ -3734,8 +3737,6 @@ namespace Server.MirEnvir
             GTMapList.Clear();
 
             CleanUp();
-
-            GC.Collect();
 
             MessageQueue.Enqueue(GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.EnvirStopped));
         }
