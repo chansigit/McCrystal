@@ -161,6 +161,10 @@ namespace Server
         public static float DropRate = 1F, ExpRate = 1F;
         /// <summary>Lets players run from a standstill instead of after a first walked step.</summary>
         public static bool InstantRun;
+        public static bool AutoPickupGold;
+
+        /// <summary>The time of day kept all the time. Normal lets day and night follow the clock.</summary>
+        public static LightSetting FixedLight = LightSetting.Normal;
         public static int TeleportToNPCCost = 3000;
 
         public static int ItemTimeOut = 30,
@@ -498,6 +502,8 @@ namespace Server
             DropRate = Reader.ReadSingle("Game", "DropRate", DropRate);
             ExpRate = Reader.ReadSingle("Game", "ExpRate", ExpRate);
             InstantRun = Reader.ReadBoolean("Game", "InstantRun", InstantRun);
+            AutoPickupGold = Reader.ReadBoolean("Game", "AutoPickupGold", AutoPickupGold);
+            FixedLight = Enum.TryParse(Reader.ReadString("Game", "FixedLight", FixedLight.ToString()), true, out LightSetting light) && Enum.IsDefined(light) ? light : LightSetting.Normal;
             ItemTimeOut = Reader.ReadInt32("Game", "ItemTimeOut", ItemTimeOut);
             PlayerDiedItemTimeOut = Reader.ReadInt32("Game", "PlayerDiedItemTimeOut", PlayerDiedItemTimeOut);
             PetSave = Reader.ReadBoolean("Game", "PetSave", PetSave);
@@ -801,6 +807,8 @@ namespace Server
             Reader.Write("Game", "DropRate", DropRate);
             Reader.Write("Game", "ExpRate", ExpRate);
             Reader.Write("Game", "InstantRun", InstantRun);
+            Reader.Write("Game", "AutoPickupGold", AutoPickupGold);
+            Reader.Write("Game", "FixedLight", FixedLight.ToString());
             Reader.Write("Game", "ItemTimeOut", ItemTimeOut);
             Reader.Write("Game", "PlayerDiedItemTimeOut", PlayerDiedItemTimeOut);
             Reader.Write("Game", "PetSave", PetSave);

@@ -73,6 +73,7 @@ cd ~/McCrystal
 | `@MOB 祖玛教主 1` | 在身边刷怪 |
 | `@MAPMOVE 0 289 618` | 传送到指定地图和坐标，不写坐标就随机落点 |
 | `@GIVESKILL ThunderBolt 3` | 学技能，技能名用英文，最高 3 级 |
+| `@LIGHT Day` | 固定昼夜：`Day` 白天、`Night` 黑夜、`Dawn` 黎明、`Evening` 傍晚，`Normal` 恢复自动变化 |
 | `@SUPERMAN` | 无敌模式开关 |
 | `@GAMEMASTER` | GM 模式开关；开着的时候怪物不会主动打你 |
 
@@ -87,6 +88,8 @@ cd ~/McCrystal
 | `ExpRate` | 经验倍数 | 100 |
 | `DropRate` | 爆率倍数 | 10 |
 | `InstantRun` | 不用助跑，直接跑 | True |
+| `AutoPickupGold` | 走过地上的金币就自动捡起来 | True |
+| `FixedLight` | 固定的昼夜，`Normal` 是自动变化 | Day |
 
 > 这两个倍数是为了自己玩得快调高的，想体验原版节奏就都改成 1。
 

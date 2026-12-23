@@ -468,6 +468,9 @@ static void TeleportLanding()
     Check(Land(5, _ => true, p => p.X != 12) == new Point(15, 10));            // over a monster
     Check(Land(5, _ => true, p => p.X < 14) == new Point(13, 10));             // the end is taken
     Check(Land(5, p => p.X < 13, p => p.X > 12) == null);                      // nowhere to stand
+    Check(Land(9, p => p.X != 15 || Math.Abs(p.Y - 10) > 3, _ => true) == new Point(19, 10)); // around a short wall
+    Check(Land(9, p => p.X != 15 || Math.Abs(p.Y - 10) > 30, _ => true) == new Point(14, 10)); // too long to go around
+    Check(Land(9, p => p.X != 11, _ => true) == null);                          // up against a wall
 }
 
 sealed class TestPlayer : PlayerObject

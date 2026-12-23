@@ -2554,7 +2554,9 @@ namespace Server.MirEnvir
             var oldLights = Lights;
 
             var hours = Now.Hour * 2 % 24;
-            if (hours == 6 || hours == 7)
+            if (Settings.FixedLight != LightSetting.Normal)
+                Lights = Settings.FixedLight;
+            else if (hours == 6 || hours == 7)
                 Lights = LightSetting.Dawn;
             else if (hours >= 8 && hours <= 15)
                 Lights = LightSetting.Day;
