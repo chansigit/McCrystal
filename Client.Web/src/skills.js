@@ -1,4 +1,5 @@
 import { tileDistance } from "./combat.js";
+import { directionTo } from "./movement.js";
 import { TOGGLES, FLAMING_SWORD } from "./sword-arts.js";
 
 // Spell values are the existing Shared/Enums.cs wire IDs.
@@ -60,12 +61,22 @@ const HELPFUL = new Set([61, 74, 77, 84, 85]);
 // blink and the group blessings go where the pointer is and never lock.
 const AREA_ATTACKS = new Set([35, 38, 39, 40, 46, 50, 52, 83]);
 export function isAttack(spell) { return skillModes.get(spell) === "target" || AREA_ATTACKS.has(spell); }
+/// <summary>The direction sent with a cast, -1 when it is aimed at the caster's own cell.</summary>
+// 瞬息移动 travels along it, so it takes the nearest of the eight on screen. For the rest any
+// slant counts as a diagonal, which is what native sends (Functions.DirectionFromPoint).
+export function castDirection(spell, from, to) {
+  if (spell === 37) return directionTo(from, to);
+  const dx = Math.sign(to.X - from.X), dy = Math.sign(to.Y - from.Y);
+  return [[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1]].findIndex(([x,y]) => x === dx && y === dy);
+}
 /// <summary>Who and where a spell goes, from what the pointer is on; null when it has no aim.</summary>
 // `locked` is the monster attacked before, which native keeps as MagicObject. Native only
 // lets single-target spells fall back on it; here the area attacks do too.
 export function castAim(spell, user, hovered, cell, locked) {
   const mode = skillModes.get(spell);
   if (mode === "self") return { target: user, point: user.Location };
+  // 瞬息移动 goes over whoever is there, so only the ground pointed at counts.
+  if (spell === 37) return cell ? { target: null, point: cell } : null;
   const at = (target) => ({ target, point: target.Location });
   const lock = isAttack(spell) && locked && !locked.Dead && !locked.Hidden ? locked : null;
   // A single-target attack only takes monsters, so a player in the way does not break the lock.
@@ -136,8 +147,7 @@ export class Skills {
     const location = command.targetID ? target?.Location : command.point;
     const error = castError(user, magic, target, location, performance.now(), this.spellReadyAt(command.spell));
     if (error) { this.status(error); this.queued = null; return true; }
-    const dx = Math.sign(location.X - user.Location.X), dy = Math.sign(location.Y - user.Location.Y);
-    const direction = [[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1]].findIndex(([x,y]) => x === dx && y === dy);
+    const direction = castDirection(command.spell, user.Location, location);
     this.pending = { ...command, direction: direction < 0 ? user.Direction : direction }; this.queued = null;
     this.globalReadyAt = performance.now() + (this.superman() ? 300 : 1800);
     this.status("施法中…");

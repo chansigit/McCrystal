@@ -263,6 +263,77 @@ namespace Server.MirObjects
             Info.LastLoginDate = Envir.Now;
         }
 
+        private static readonly Dictionary<string, EquipmentSlot> SlotNames = new()
+        {
+            ["武器"] = EquipmentSlot.Weapon, ["衣服"] = EquipmentSlot.Armour, ["头盔"] = EquipmentSlot.Helmet,
+            ["项链"] = EquipmentSlot.Necklace, ["左手镯"] = EquipmentSlot.BraceletL, ["右手镯"] = EquipmentSlot.BraceletR,
+            ["左戒指"] = EquipmentSlot.RingL, ["右戒指"] = EquipmentSlot.RingR, ["腰带"] = EquipmentSlot.Belt,
+            ["鞋子"] = EquipmentSlot.Boots,
+        };
+        private static readonly Dictionary<string, Stat> StatNames = new()
+        {
+            ["攻击"] = Stat.MaxDC, ["魔法"] = Stat.MaxMC, ["道术"] = Stat.MaxSC, ["防御"] = Stat.MaxAC,
+            ["魔防"] = Stat.MaxMAC, ["幸运"] = Stat.Luck, ["准确"] = Stat.Accuracy, ["敏捷"] = Stat.Agility,
+            ["攻速"] = Stat.AttackSpeed, ["生命"] = Stat.HP, ["魔力"] = Stat.MP,
+        };
+        // Takes them off the map as logging out does: a tamed guard cannot be killed, its Die does nothing.
+        private int ClearPets()
+        {
+            int cleared = 0;
+            for (int i = Pets.Count - 1; i >= 0; i--)
+            {
+                MonsterObject pet = Pets[i];
+                if (pet.Dead || pet.Race == ObjectType.Creature) continue;
+
+                Pets.RemoveAt(i);
+                pet.Master = null;
+                Envir.MonsterCount--;
+                pet.CurrentMap.MonsterCount--;
+                pet.CurrentMap.RemoveObject(pet);
+                pet.Despawn();
+                cleared++;
+            }
+            return cleared;
+        }
+        private void SetEquipmentStat(string[] parts)
+        {
+            const int limit = 10000; // far past any real item, and safe to multiply in the damage sums
+            if (parts.Length != 4)
+            {
+                ReceiveChat("用法：@SETSTAT 部位 属性 数值，例如 @SETSTAT Weapon MaxMC 50 或 @SETSTAT 武器 魔法 50", ChatType.System);
+                return;
+            }
+            if (!SlotNames.TryGetValue(parts[1], out var slot) &&
+                (!Enum.TryParse(parts[1], true, out slot) || !Enum.IsDefined(slot)))
+            {
+                ReceiveChat($"没有这个部位：{parts[1]}。可用：{string.Join(" ", Enum.GetNames<EquipmentSlot>())}", ChatType.System);
+                return;
+            }
+            if (!StatNames.TryGetValue(parts[2], out var stat) &&
+                (!Enum.TryParse(parts[2], true, out stat) || !Enum.IsDefined(stat) || stat is Stat.Hero or Stat.Unknown))
+            {
+                ReceiveChat($"没有这个属性：{parts[2]}。常用：MinDC MaxDC MinMC MaxMC MinSC MaxSC MaxAC MaxMAC Luck Accuracy Agility HP MP AttackSpeed", ChatType.System);
+                return;
+            }
+            if (!int.TryParse(parts[3], out var value) || value < -limit || value > limit)
+            {
+                ReceiveChat($"数值要在 -{limit} 到 {limit} 之间", ChatType.System);
+                return;
+            }
+            var item = Info.Equipment[(int)slot];
+            if (item == null)
+            {
+                ReceiveChat($"{slot} 没有穿戴装备", ChatType.System);
+                return;
+            }
+
+            item.AddedStats[stat] = value;
+            Enqueue(new S.RefreshItem { Item = item });
+            RefreshStats();
+            ReceiveChat($"{item.FriendlyName}：{stat} 附加值设为 {value}", ChatType.Hint);
+            MessageQueue.Enqueue($"{Name} set {stat} to {value} on {item.FriendlyName}");
+        }
+
         public void StopGame(byte reason)
         {
             if (Node == null) return;
@@ -1027,7 +1098,10 @@ namespace Server.MirObjects
                 Title = mapInfo.Title
             };
 
-            foreach (MovementInfo mInfo in mapInfo.Movements.Where(x => x.ShowOnBigMap))
+            // Data brought over from 1.76 never marks an exit for the big map; there they all show.
+            bool marked = Envir.MapInfoList.Any(m => m.Movements.Any(x => x.ShowOnBigMap));
+
+            foreach (MovementInfo mInfo in mapInfo.Movements.Where(x => x.ShowOnBigMap || !marked))
             {
                 Map destMap = Envir.GetMap(mInfo.MapIndex);
                 if (destMap is null)
@@ -3179,6 +3253,16 @@ namespace Server.MirObjects
                         Helpers.ChatSystem.SystemMessage(chatMessage: creditMsg);
 
                         break;
+                    case "CLEARPETS":
+                        if (!IsGM && !Settings.TestServer) return;
+                        ReceiveChat($"已清除 {ClearPets()} 只宠物", ChatType.System);
+                        break;
+
+                    case "SETSTAT": // @SETSTAT Weapon MaxMC 50: the bonus on a worn item; 0 takes it off
+                        if (!IsGM && !Settings.TestServer) return;
+                        SetEquipmentStat(parts);
+                        break;
+
                     case "GIVESKILL":
                         if ((!IsGM && !Settings.TestServer) || parts.Length < 3) return;
 
@@ -4645,23 +4729,6 @@ namespace Server.MirObjects
 
             return false;
         }
-        public override bool MagicTeleport(UserMagic magic)
-        {
-            Map temp = Envir.GetMap(BindMapIndex);
-            int mapSizeX = temp.Width / (magic.Level + 1);
-            int mapSizeY = temp.Height / (magic.Level + 1);
-
-            for (int i = 0; i < 200; i++)
-            {
-                Point location = new Point(BindLocation.X + Envir.Random.Next(-mapSizeX, mapSizeX),
-                                     BindLocation.Y + Envir.Random.Next(-mapSizeY, mapSizeY));
-
-                if (Teleport(temp, location)) return true;
-            }
-
-            return false;
-        }
-
         public override bool IsAttackTarget(HumanObject attacker)
         {
             if (attacker == null || attacker.Node == null) return false;

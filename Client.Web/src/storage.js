@@ -1,3 +1,4 @@
+import { attachTip } from "./item-tip.js";
 import { BELT_SIZE, emptyBagSlot } from "./inventory.js";
 import { applyGridMove, firstEmptySlot as firstEmpty } from "./grid-transfer.js";
 
@@ -159,6 +160,7 @@ export class StorageUI {
     button.draggable = !!item && this.available();
     button.setAttribute("aria-label", `${label}${item ? `：${info?.Name || "未知物品"}，${item.Count} 个` : "：空"}`);
     button.title = button.getAttribute("aria-label");
+    attachTip(button, item, info);
     if (info) {
       const image = document.createElement("img");
       image.src = `/assets/frame?library=Items&index=${info.Image}`;

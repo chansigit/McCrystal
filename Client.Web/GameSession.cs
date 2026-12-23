@@ -192,7 +192,7 @@ public static class GameSession
             "Magic" => typeof(C.Magic),
             "CallNPC" => typeof(C.CallNPC),
             "NPCConfirmInput" => typeof(C.NPCConfirmInput),
-            "BuyItem" => typeof(C.BuyItem), "ChangeAMode" => typeof(C.ChangeAMode),
+            "BuyItem" => typeof(C.BuyItem), "ChangeAMode" => typeof(C.ChangeAMode), "ChangePMode" => typeof(C.ChangePMode),
             "SellItem" => typeof(C.SellItem), "RepairItem" => typeof(C.RepairItem),
             "SRepairItem" => typeof(C.SRepairItem),
             "RequestMapInfo" => typeof(C.RequestMapInfo),
@@ -257,6 +257,7 @@ public static class GameSession
             craft.Slots.Distinct().Count() != craft.Slots.Length))
             throw new InvalidDataException("Invalid craft");
         if (packet is C.ChangeAMode mode && !Enum.IsDefined(mode.Mode)) throw new InvalidDataException("Invalid attack mode");
+        if (packet is C.ChangePMode petMode && !Enum.IsDefined(petMode.Mode)) throw new InvalidDataException("Invalid pet mode");
         // Map.OpenDoor walks its door list looking for the index and returns false when it is
         // not there, silently. Index 0 is "no door" in the map data and can never match.
         if (packet is C.Opendoor door && (door.DoorIndex == 0 || door.DoorIndex > 0x7F))

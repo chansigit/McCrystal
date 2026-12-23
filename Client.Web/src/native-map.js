@@ -9,6 +9,46 @@ export function fitMap(image, width, height) {
   return { x: (width - image.width * scale) / 2, y: (height - image.height * scale) / 2,
     width: image.width * scale, height: image.height * scale, scale };
 }
+/// <summary>One entry per exit: neighbouring cells that lead to the same map are one way out.</summary>
+export function exitGroups(movements, reach = 12) {
+  const groups = [];
+  for (const { Destination, Title, Location } of movements || []) {
+    const near = groups.filter((g) => g.destination === Destination && g.cells.some((c) =>
+      Math.max(Math.abs(c.X - Location.X), Math.abs(c.Y - Location.Y)) <= reach));
+    const group = near.shift() || { destination: Destination, title: Title, cells: [] };
+    if (!groups.includes(group)) groups.push(group);
+    group.cells.push(Location);
+    // A cell between two groups joins them.
+    for (const other of near) { group.cells.push(...other.cells); groups.splice(groups.indexOf(other), 1); }
+  }
+  for (const g of groups) {
+    const X = g.cells.reduce((sum, c) => sum + c.X, 0) / g.cells.length, Y = g.cells.reduce((sum, c) => sum + c.Y, 0) / g.cells.length;
+    // On one of the cells, not between the two sides of a wide gate.
+    g.location = g.cells.reduce((a, b) => Math.hypot(b.X - X, b.Y - Y) < Math.hypot(a.X - X, a.Y - Y) ? b : a);
+  }
+  return groups;
+}
+/// <summary>Puts each label in the nearest spot clear of the other labels and of every exit's mark: `labels` are {x, y, width}, and get left and top.</summary>
+export function placeLabels(labels, bounds, height) {
+  const placed = [];
+  const clear = (left, top, width) => left >= 0 && top >= 0 && left + width <= bounds.width && top + height <= bounds.height &&
+    labels.every((o) => left >= o.x + 4 || left + width <= o.x - 4 || top >= o.y + 4 || top + height <= o.y - 4) &&
+    placed.every((o) => left >= o.left + o.width || left + width <= o.left || top >= o.top + height || top + height <= o.top);
+  for (const label of labels) {
+    const { x, y, width } = label, spots = [[x + 6, y - height / 2], [x - 6 - width, y - height / 2]];
+    for (let r = height; r <= 200; r += height / 2)
+      for (let i = 0; i < 16; i++) {
+        const a = i * Math.PI / 8;
+        spots.push([x + Math.sin(a) * r * 1.5 - width / 2, y - Math.cos(a) * r - height / 2]);
+      }
+    const spot = spots.find(([left, top]) => clear(left, top, width)) ||
+      [Math.max(0, Math.min(bounds.width - width, x + 6)), Math.max(0, Math.min(bounds.height - height, y - height / 2))];
+    [label.left, label.top] = spot;
+    placed.push(label);
+  }
+  return labels;
+}
+const EXIT_FONT = '12px "PingFang SC", "Microsoft YaHei", sans-serif', EXIT_HEIGHT = 15;
 // Backing pixels per canvas unit: both maps are drawn in the units they were laid out in and
 // shown larger than that on any Retina screen.
 const SHARP = 3;
@@ -159,21 +199,43 @@ export class Minimap {
     const record = this.records.get(this.selected) || (this.selected === this.info.MapIndex
       ? { Width: map.width, Height: map.height, BigMap: this.info.BigMap } : null);
     const imageLarge = this.image("MMap", record?.BigMap);
-    const dimensions = { width: imageLarge?.naturalWidth || 740, height: imageLarge?.naturalHeight || 500 };
+    // A map with no picture still shows where its exits are, in its own proportions.
+    const blank = record && (!(record.BigMap > 0) || imageLarge?.failed);
+    const dimensions = blank ? { width: record.Width, height: record.Height }
+      : { width: imageLarge?.naturalWidth || 740, height: imageLarge?.naturalHeight || 500 };
     const fit = fitMap(dimensions, width, height);
     this.layout = { fit, record };
-    if (!this.paint(ctx, imageLarge, { x: 0, y: 0, ...dimensions }, fit, this.alpha) || !record) return;
+    if (!this.paint(ctx, imageLarge, { x: 0, y: 0, ...dimensions }, fit, this.alpha) && !blank || !record) return;
     const transform = (p) => ({ x: fit.x + p.X / record.Width * fit.width, y: fit.y + p.Y / record.Height * fit.height });
     this.markers(ctx, (record.NPCs || []).filter((e) => e.ShowOnBigMap).map((e) => ({ ...e, kind: "npc" })), transform, user);
-    for (const link of record.Movements || []) {
-      const p = transform(link.Location); ctx.strokeStyle = "#e7b4f1"; ctx.strokeRect(p.x - 3, p.y - 3, 6, 6);
-    }
     if (this.selected === this.info.MapIndex) {
       this.markers(ctx, [...entities.values(), user], transform, user);
       const p = transform({ X: viewport.x / 48, Y: viewport.y / 32 });
       ctx.strokeStyle = "#ffffff88";
       ctx.strokeRect(p.x, p.y, viewport.width / 48 / record.Width * fit.width, viewport.height / 32 / record.Height * fit.height);
     }
+    this.exits(ctx, record, transform, { width, height });
+  }
+  exits(ctx, record, transform, bounds) {
+    ctx.font = EXIT_FONT; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    const key = `${bounds.width}x${bounds.height}:${this.layout.fit.width}x${this.layout.fit.height}`;
+    if (this.exitLabels?.record !== record || this.exitLabels.key !== key) {
+      const labels = exitGroups(record.Movements).map((group) => ({ ...transform(group.location), title: group.title,
+        width: ctx.measureText(group.title).width + 6 }));
+      this.exitLabels = { record, key, labels: placeLabels(labels, bounds, EXIT_HEIGHT) };
+    }
+    const { labels } = this.exitLabels;
+    ctx.lineWidth = 1;
+    for (const { x, y, left, top, width } of labels) {
+      const X = Math.max(left, Math.min(left + width, x)), Y = Math.max(top, Math.min(top + EXIT_HEIGHT, y));
+      if (Math.hypot(X - x, Y - y) > 7) { ctx.strokeStyle = "#e7b4f1aa"; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(X, Y); ctx.stroke(); }
+    }
+    for (const { x, y, left, top, width, title } of labels) {
+      ctx.strokeStyle = "#e7b4f1"; ctx.strokeRect(x - 3, y - 3, 6, 6);
+      ctx.fillStyle = "#10160fcc"; ctx.fillRect(left, top, width, EXIT_HEIGHT);
+      ctx.fillStyle = "#ffd9ff"; ctx.fillText(title, left + 3, top + EXIT_HEIGHT / 2 + 0.5);
+    }
+    ctx.textBaseline = "alphabetic";
   }
   hover(event) {
     if (!this.layout) return;
@@ -191,7 +253,8 @@ export class Minimap {
     } else if (record && x >= fit.x && x < fit.x + fit.width && y >= fit.y && y < fit.y + fit.height) {
       const X = Math.floor((x - fit.x) / fit.width * record.Width), Y = Math.floor((y - fit.y) / fit.height * record.Height);
       const npc = (record.NPCs || []).find((e) => e.ShowOnBigMap && Math.abs(e.Location.X - X) < 5 && Math.abs(e.Location.Y - Y) < 5);
-      $("map-location").textContent = `${npc?.Name || ""} ${X}, ${Y}`;
+      const exit = (record.Movements || []).find((e) => Math.abs(e.Location.X - X) < 5 && Math.abs(e.Location.Y - Y) < 5);
+      $("map-location").textContent = `${npc?.Name || (exit ? `通往 ${exit.Title}` : "")} ${X}, ${Y}`;
     } else $("map-location").textContent = "";
     this.large.style.cursor = this.hovered ? "pointer" : "crosshair";
   }

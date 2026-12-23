@@ -55,6 +55,8 @@ input:focus-visible {
   pointer-events: none;
   white-space: nowrap;
 }
+.item-tip { z-index: 1000; max-width: 320px; color: #e8e2cf; }
+.item-tip strong { color: #f0d99b; }
 canvas {
   display: block;
   width: 100%;
@@ -452,7 +454,8 @@ canvas {
 #world-header button {
   pointer-events: auto;
 }
-#attack-mode { pointer-events: auto; width: 100px; flex: 0 0 100px; font: inherit; color: #f1f4f3; background: #20362a; border: 1px solid #486553; border-radius: 4px; padding: 6px; }
+#attack-mode, #pet-mode { pointer-events: auto; width: 100px; flex: 0 0 100px; font: inherit; color: #f1f4f3; background: #20362a; border: 1px solid #486553; border-radius: 4px; padding: 6px; }
+#pet-mode { width: 150px; flex-basis: 150px; }
 #map-title {
   font-size: 17px;
 }
@@ -1097,7 +1100,7 @@ progress::-moz-progress-bar {
 #storage-hint, #storage-status { font-size: 13px; overflow-wrap: anywhere; margin: 2px 0; }
 #storage-hint { color: #cfd8d4; }
 #storage-status { color: #e2cc92; }
-@media (max-width: 650px) { #world-header { gap: 6px; padding: 0 8px; } #map-title { max-width: 90px; overflow: hidden; text-overflow: ellipsis; } #attack-mode { width: 94px; flex-basis: 94px; font-size: 13px; } #latency { display: none; } }
+@media (max-width: 650px) { #world-header { gap: 6px; padding: 0 8px; } #map-title { max-width: 90px; overflow: hidden; text-overflow: ellipsis; } #attack-mode, #pet-mode { width: 84px; flex-basis: 84px; font-size: 13px; } #latency { display: none; } }
 #npc-input-form { display: grid; gap: 10px; }
 #npc-input-form[hidden] { display: none; }
 #npc-input-value { width: 100%; min-width: 0; height: 42px; font: inherit; padding: 8px; color: #fff; background: #101917; border: 1px solid #849d977a; border-radius: 4px; }

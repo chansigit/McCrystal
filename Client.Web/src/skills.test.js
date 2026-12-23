@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { castAim, isAttack, castError, manaCost, skillModes, keyName, slotForKey, ALL_KEYS } from "./skills.js";
+import { castAim, castDirection, isAttack, castError, manaCost, skillModes, keyName, slotForKey, ALL_KEYS } from "./skills.js";
 
 const fireball = { Spell: 31, BaseCost: 5, LevelCost: 2, Level: 3, Range: 8 };
 const user = () => ({ ObjectID: 1, MP: 100, Location: { X: 10, Y: 10 }, Magics: [fireball] });
@@ -87,4 +87,16 @@ test("a skill key aims at what the pointer is on", () => {
   assert.ok(isAttack(46) && !isAttack(37) && !isAttack(61));
   assert.equal(castAim(61, user, null, cell, wolf).target, user);
   assert.equal(castAim(43, user, wolf, cell, null).target, user);
+});
+
+test("a teleport goes the nearest way on screen, where other spells take any slant as a diagonal", () => {
+  const from = { X: 10, Y: 10 };
+  assert.equal(castDirection(37, from, { X: 20, Y: 11 }), 2);
+  assert.equal(castDirection(31, from, { X: 20, Y: 11 }), 3);
+  assert.equal(castDirection(37, from, { X: 16, Y: 18 }), 3);
+  assert.equal(castDirection(37, from, { X: 9, Y: 2 }), 0);
+  assert.equal(castDirection(37, from, from), -1);
+});
+test("a teleport is aimed at the ground, not at the monster under the pointer", () => {
+  assert.deepEqual(castAim(37, user(), monster(), { X: 5, Y: 6 }, monster()), { target: null, point: { X: 5, Y: 6 } });
 });

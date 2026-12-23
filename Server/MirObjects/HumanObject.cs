@@ -3455,6 +3455,20 @@ namespace Server.MirObjects
                 return;
             }
 
+            // Turned down before it costs anything.
+            if (spell == Spell.Teleport)
+            {
+                string refusal = CurrentMap.Info.NoTeleport ? GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.YouCannotTeleportOnMap)
+                    : TeleportLanding(dir, magic.Level) == null ? "前方没有可以落脚的地方" : null;
+                if (refusal != null)
+                {
+                    ReceiveChat(refusal, ChatType.System);
+                    Enqueue(new S.UserLocation { Direction = Direction, Location = CurrentLocation });
+                    Enqueue(new S.Magic { Spell = spell, TargetID = targetID, Target = location, Cast = false, Level = magic.Level });
+                    return;
+                }
+            }
+
             RegenTime = Envir.Time + RegenDelay;
             ChangeMP(-cost);
 
@@ -3543,6 +3557,8 @@ namespace Server.MirObjects
                     SummonSkeleton(magic);
                     break;
                 case Spell.Teleport:
+                    ActionList.Add(new DelayedAction(DelayedType.Magic, Envir.Time + 200, magic, dir));
+                    break;
                 case Spell.Blink:
                     ActionList.Add(new DelayedAction(DelayedType.Magic, Envir.Time + 200, magic, location));
                     break;
@@ -6149,15 +6165,16 @@ namespace Server.MirObjects
                 #endregion
 
                 #region Teleport
-                case Spell.Teleport:                                 
+                case Spell.Teleport:
                     if (CurrentMap.Info.NoTeleport)
                     {
                         ReceiveChat(GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.YouCannotTeleportOnMap), ChatType.System);
                         return;
                     }
 
-                    if (!MagicTeleport(magic))
-                        return;                    
+                    // Looked up again: something may have stepped there since the cast.
+                    if (TeleportLanding((MirDirection)data[1], magic.Level) is not Point landing || !Teleport(CurrentMap, landing))
+                        return;
 
                     AddBuff(BuffType.TemporalFlux, this, Settings.Second * 30, new Stats { [Stat.TeleportManaPenaltyPercent] = 30 });
                     LevelMagic(magic);
@@ -7035,9 +7052,23 @@ namespace Server.MirObjects
             Enqueue(new S.MagicLeveled { ObjectID = ObjectID, Spell = magic.Spell, Level = magic.Level, Experience = magic.Experience });
 
         }
-        public virtual bool MagicTeleport(UserMagic magic)
+        /// <summary>Where 瞬息移动 lands: 3, 5, 7 or 9 cells ahead by level, over whoever stands between.</summary>
+        private Point? TeleportLanding(MirDirection dir, int level) =>
+            LandingCell(CurrentLocation, dir, 3 + level * 2,
+                cell => CurrentMap.ValidPoint(cell) && CurrentMap.CheckDoorOpen(cell),
+                cell => CurrentMap.GetCell(cell).Objects?.Any(ob => ob.Blocking) != true);
+
+        /// <summary>The farthest free cell in a line that stops at the first closed one; null when there is none.</summary>
+        public static Point? LandingCell(Point from, MirDirection dir, int steps, Func<Point, bool> open, Func<Point, bool> free)
         {
-            return false;
+            Point? landing = null;
+            for (int i = 1; i <= steps; i++)
+            {
+                Point cell = Functions.PointMove(from, dir, i);
+                if (!open(cell)) break;
+                if (free(cell)) landing = cell;
+            }
+            return landing;
         }
         public override bool Teleport(Map temp, Point location, bool effects = true, byte effectnumber = 0)
         {

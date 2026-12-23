@@ -96,9 +96,13 @@
     <header id="world-header" hidden>
       <strong id="map-title"></strong><span id="coordinates"></span
       ><span class="spacer"></span><span id="latency"></span>
-      <select id="attack-mode" aria-label="攻击模式" title="攻击模式" disabled>
+      <select id="attack-mode" aria-label="攻击模式" title="攻击模式（Ctrl+H）" disabled>
         <option value="0">和平</option><option value="1">组队</option><option value="2">行会</option>
         <option value="3">敌对行会</option><option value="4">红灰名</option><option value="5">全体</option>
+      </select>
+      <select id="pet-mode" aria-label="宠物模式" title="宠物模式（Ctrl+A）" disabled>
+        <option value="0">宠物：跟随攻击</option><option value="1">宠物：只跟随</option><option value="2">宠物：只攻击</option>
+        <option value="3">宠物：休息</option><option value="4">宠物：打我的目标</option>
       </select>
       <select id="ui-size" aria-label="界面和文字大小" title="界面和文字大小">
         <option value="0">大小：自动</option><option value="1">小</option><option value="1.25">中</option>

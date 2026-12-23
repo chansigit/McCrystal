@@ -128,6 +128,13 @@ for (int mode = 0; mode <= 5; mode++)
         "Native attack mode survives round trip: " + mode);
 }
 Reject("""{"type":"ChangeAMode","data":{"Mode":6}}""", "Unknown attack mode rejected");
+for (int mode = 0; mode <= 4; mode++)
+{
+    var command = Parse(JsonSerializer.Serialize(new { type = "ChangePMode", data = new { Mode = mode } }));
+    Check((int)((ClientPackets.ChangePMode)Packet.ReceivePacket(command.GetPacketBytes().ToArray(), out _)).Mode == mode,
+        "Native pet mode survives round trip: " + mode);
+}
+Reject("""{"type":"ChangePMode","data":{"Mode":5}}""", "Unknown pet mode rejected");
 
 // F1..F8 map to UserMagic.Key 1..8. MirConnection.MagicKey routes any key above 16 to the
 // hero, which this client never spawns, so the gateway keeps the range at 8.

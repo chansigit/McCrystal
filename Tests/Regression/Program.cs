@@ -1,3 +1,4 @@
+using System.Drawing;
 using Server.ContentPacks;
 using Server.MirDatabase;
 using Server.MirObjects;
@@ -42,7 +43,8 @@ var tests = new (string Name, Action Run)[]
     ("Capacity matches actual AddItem across 500 inventories", CapacityMatchesInsertion),
     ("Trade deposits require a reciprocal partner", InvalidTradeDeposit),
     ("Trade gold rejects overflow without changing balances", TradeGoldOverflow),
-    ("Trade gold accepts the exact maximum", TradeGoldMaximum)
+    ("Trade gold accepts the exact maximum", TradeGoldMaximum),
+    ("Teleport lands on the farthest free cell before a wall", TeleportLanding)
 };
 
 int failed = 0;
@@ -455,6 +457,17 @@ static void TradeGoldMaximum()
     Check(player.Account.Gold == 5 && player.TradeGoldAmount == uint.MaxValue);
     Check(player.Packets.Single() is S.LoseGold { Gold: 5 });
     Check(partner.Packets.Single() is S.TradeGold { Amount: uint.MaxValue });
+}
+
+static void TeleportLanding()
+{
+    var from = new Point(10, 10);
+    Point? Land(int steps, Func<Point, bool> open, Func<Point, bool> free) => HumanObject.LandingCell(from, MirDirection.Right, steps, open, free);
+    Check(Land(9, _ => true, _ => true) == new Point(19, 10));
+    Check(Land(9, p => p.X != 15, _ => true) == new Point(14, 10));            // a wall, with floor behind it
+    Check(Land(5, _ => true, p => p.X != 12) == new Point(15, 10));            // over a monster
+    Check(Land(5, _ => true, p => p.X < 14) == new Point(13, 10));             // the end is taken
+    Check(Land(5, p => p.X < 13, p => p.X > 12) == null);                      // nowhere to stand
 }
 
 sealed class TestPlayer : PlayerObject

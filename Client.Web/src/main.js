@@ -29,7 +29,7 @@ import { uiScale } from "./ui-scale.js";
 import { makeDraggable } from "./drag.js";
 import { GameAudio } from "./audio.js";
 import { castSounds, swingSound } from "./spell-sounds.js";
-import { chatCommand } from "./chat.js";
+import { chatCommand, ChatHistory } from "./chat.js";
 import { NPCDialog } from "./npc.js";
 import { Shop } from "./shop.js";
 import { CraftPanel, CRAFT_PANEL } from "./craft.js";
@@ -274,12 +274,37 @@ function connect() {
     }, state.retryDelay);
   };
 }
+// A mode the server keeps: the list shows what it last confirmed, and waits while a change is on its way.
+function modeSelect(select, command) {
+  let current = null, timer;
+  const request = (mode) => {
+    if (!state.inWorld || select.disabled || !(mode >= 0 && mode < select.options.length)) return;
+    select.value = String(current ?? 0);
+    if (!send(command, { Mode: mode })) return;
+    select.disabled = true;
+    timer = setTimeout(() => {
+      select.disabled = !state.inWorld;
+      addMessage(`${select.getAttribute("aria-label")}切换未确认，请重试`, 0);
+    }, 5000);
+  };
+  // The keys belong to the game again once a mode is picked.
+  select.onchange = () => { const mode = Number(select.value); select.blur(); request(mode); };
+  return {
+    receive(mode) {
+      if (!Number.isInteger(mode) || mode < 0 || mode >= select.options.length) return;
+      clearTimeout(timer);
+      current = mode; select.value = String(mode); select.disabled = false;
+    },
+    reset() { clearTimeout(timer); current = null; select.disabled = true; },
+    next() { if (current !== null) request((current + 1) % select.options.length); },
+  };
+}
+const attackMode = modeSelect($("attack-mode"), "ChangeAMode"), petMode = modeSelect($("pet-mode"), "ChangePMode");
 function leaveWorld() {
   gameAudio.clearEffects();
   gameAudio.setMusic(null);
-  clearTimeout(state.attackModeTimer);
-  state.attackMode = null;
-  $("attack-mode").disabled = true;
+  attackMode.reset();
+  petMode.reset();
   world.minimap.reset();
   npc.close();
   skills.reset();
@@ -375,12 +400,10 @@ function receive(type, p) {
       craft.receive(type, p);
       break;
     case "ChangeAMode":
-      if (Number.isInteger(p.Mode) && p.Mode >= 0 && p.Mode <= 5) {
-        state.attackMode = p.Mode;
-        clearTimeout(state.attackModeTimer);
-        $("attack-mode").value = String(p.Mode);
-        $("attack-mode").disabled = false;
-      }
+      attackMode.receive(p.Mode);
+      break;
+    case "ChangePMode":
+      petMode.receive(p.Mode);
       break;
     case "NPCRefine":
     case "NPCCheckRefine":
@@ -1302,17 +1325,6 @@ $("toggle-chat").onclick = () => {
   $("chat-panel").hidden = !$("chat-panel").hidden;
   if (!$("chat-panel").hidden) $("chat").focus();
 };
-function requestAttackMode(mode) {
-  if (!state.inWorld || $("attack-mode").disabled || !Number.isInteger(mode) || mode < 0 || mode > 5) return;
-  $("attack-mode").value = String(state.attackMode ?? 0);
-  if (!send("ChangeAMode", { Mode: mode })) return;
-  $("attack-mode").disabled = true;
-  state.attackModeTimer = setTimeout(() => {
-    $("attack-mode").disabled = !state.inWorld;
-    addMessage("攻击模式切换未确认，请重试", 0);
-  }, 5000);
-}
-$("attack-mode").onchange = (event) => requestAttackMode(Number(event.target.value));
 const nameToggle = $("name-toggle");
 nameToggle.setAttribute("aria-pressed", String(world.nameView));
 nameToggle.onclick = () => {
@@ -1320,6 +1332,7 @@ nameToggle.onclick = () => {
   localStorage.setItem("crystal-name-view", String(world.nameView));
   nameToggle.setAttribute("aria-pressed", String(world.nameView));
 };
+const chatHistory = new ChatHistory();
 $("chat-form").onsubmit = (e) => {
   e.preventDefault();
   // Enter on an empty line goes back to the game, as it came from there.
@@ -1328,7 +1341,9 @@ $("chat-form").onsubmit = (e) => {
     const command = chatCommand($("chat").value, state.inWorld && state.ready && state.socket?.readyState === WebSocket.OPEN);
     if (!command) return;
     if (!send("Chat", command)) throw new Error("连接已断开，消息未发送");
+    chatHistory.add($("chat").value);
     $("chat").value = "";
+    $("chat").blur(); // one line, then back to the game
     $("chat-status").textContent = "已提交";
   } catch (error) { $("chat-status").textContent = error.message; }
 };
@@ -1338,6 +1353,12 @@ $("chat").addEventListener("keydown", (e) => {
     if (!e.repeat) $("chat-form").requestSubmit();
   }
   if (e.key === "Escape") { e.preventDefault(); $("chat").blur(); }
+  // While an input method is composing, the arrows belong to its list of candidates.
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.isComposing && e.keyCode !== 229) {
+    e.preventDefault();
+    const line = chatHistory.move(e.key === "ArrowUp" ? -1 : 1, $("chat").value);
+    if (line !== null) { $("chat").value = line; $("chat").setSelectionRange(line.length, line.length); }
+  }
 });
 const uiSize = $("ui-size");
 uiSize.value = localStorage.getItem("crystal-ui-size") || "0";
@@ -1359,9 +1380,10 @@ window.addEventListener("keydown", (e) => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) || !state.inWorld)
     return;
   const key = e.key.toLowerCase();
-  if (key === "h" && e.ctrlKey && !e.altKey && !e.metaKey) {
+  // Ctrl+H and Ctrl+A, as in the native client.
+  if ((key === "h" || key === "a") && e.ctrlKey && !e.altKey && !e.metaKey) {
     e.preventDefault();
-    if (!e.repeat && Number.isInteger(state.attackMode)) requestAttackMode((state.attackMode + 1) % 6);
+    if (!e.repeat) (key === "h" ? attackMode : petMode).next();
     return;
   }
   if (["shift", "alt"].includes(key) && !e.repeat) {
