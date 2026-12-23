@@ -13627,12 +13627,13 @@ namespace Server.MirObjects
                 return;
             }
 
-            PlayerObject student = Envir.GetPlayer(MentorRequest.Info.Name);
+            string studentName = MentorRequest.Info.Name;
+            PlayerObject student = Envir.GetPlayer(studentName);
             MentorRequest = null;
 
             if (student == null)
             {
-                ReceiveChat(GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.PlayerNoLongerOnline), student.Name), ChatType.System);
+                ReceiveChat(GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.PlayerNoLongerOnline), studentName), ChatType.System);
                 return;
             }
             else

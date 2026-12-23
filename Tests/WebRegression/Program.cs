@@ -528,6 +528,31 @@ Check(Parse("""{"type":"DelMember","data":{"Name":"Someone"}}""") is ClientPacke
 Check(Parse("""{"type":"GroupInvite","data":{"AcceptInvite":false}}""") is ClientPackets.GroupInvite, "Party invite answer accepted");
 Check(Parse("""{"type":"SwitchGroup","data":{"AllowGroup":false}}""") is ClientPackets.SwitchGroup, "Grouping toggle accepted");
 
+Check(((ClientPackets.AddMentor)Parse("""{"type":"AddMentor","data":{"Name":"Someone"}}""")).Name == "Someone",
+    "A mentor request carries the character name");
+Reject("""{"type":"AddMentor","data":{"Name":"a b"}}""", "Mentor request with an invalid name rejected");
+Reject("""{"type":"AddMentor","data":{}}""", "Mentor request with no name rejected");
+Check(((ClientPackets.MentorReply)Parse("""{"type":"MentorReply","data":{"AcceptInvite":true}}""")).AcceptInvite &&
+    ((ClientPackets.MarriageReply)Parse("""{"type":"MarriageReply","data":{"AcceptInvite":true}}""")).AcceptInvite &&
+    !((ClientPackets.DivorceReply)Parse("""{"type":"DivorceReply","data":{"AcceptInvite":false}}""")).AcceptInvite,
+    "Mentor, marriage and divorce answers carry the answer");
+Check(Parse("""{"type":"AllowMentor","data":{}}""") is ClientPackets.AllowMentor &&
+    Parse("""{"type":"CancelMentor","data":{}}""") is ClientPackets.CancelMentor &&
+    Parse("""{"type":"MarriageRequest","data":{}}""") is ClientPackets.MarriageRequest &&
+    Parse("""{"type":"DivorceRequest","data":{}}""") is ClientPackets.DivorceRequest &&
+    Parse("""{"type":"ChangeMarriage","data":{}}""") is ClientPackets.ChangeMarriage,
+    "The relationship commands that carry nothing are accepted");
+using (var buffed = JsonDocument.Parse(JsonSerializer.Serialize(new ServerPackets.AddBuff
+{
+    Buff = new ClientBuff { Type = BuffType.SoulShield, ObjectID = 7, ExpireTime = 60000, Stats = new Stats { [Stat.MaxMAC] = 3 } }
+}, GameSession.Json)))
+{
+    var buff = buffed.RootElement.GetProperty("Buff");
+    Check(buff.GetProperty("Type").GetInt32() == 6 && buff.GetProperty("ExpireTime").GetInt64() == 60000 &&
+        !buff.GetProperty("Paused").GetBoolean() && buff.GetProperty("Stats").GetProperty("MaxMAC").GetInt32() == 3,
+        "A buff reaches the browser with its type, remaining time and stats");
+}
+
 // S.TradeItem is the partner's whole offer in one array, and S.TradeGold their running total.
 using (var offer = JsonDocument.Parse(JsonSerializer.Serialize(
     new ServerPackets.TradeItem { TradeItems = new UserItem[10] }, GameSession.Json)))

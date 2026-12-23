@@ -17,6 +17,7 @@ import {
   Users,
   Handshake,
   Search,
+  HeartHandshake,
 } from "lucide";
 import { World, directions, directionTo } from "./world.js";
 import { movementLength, beginMotion, resetMotion, MOVE_INTERVAL, blockedTurn } from "./movement.js";
@@ -34,6 +35,8 @@ import { InspectPanel } from "./inspect.js";
 import { NPCTrade } from "./npc-trade.js";
 import { PlayerTrade } from "./player-trade.js";
 import { GroupPanel } from "./group.js";
+import { RelationPanel } from "./relations.js";
+import { BuffBar } from "./buffs.js";
 import { RefinePanel } from "./refine.js";
 import { StorageUI } from "./storage.js";
 import { ReviveOverlay } from "./revive.js";
@@ -69,6 +72,7 @@ const icons = {
   Users,
   Handshake,
   Search,
+  HeartHandshake,
 };
 createIcons({ icons });
 const gameAudio = new GameAudio();
@@ -115,6 +119,8 @@ const characterStats = new CharacterStats(() => state.user, () => state.items);
 // starting empty is starting correct.
 const playerTrade = new PlayerTrade(() => state.user, (index) => state.items.get(index), send);
 const group = new GroupPanel(() => state.user, send);
+const relations = new RelationPanel(() => state.user, send);
+const buffBar = new BuffBar(() => state.user);
 const refine = new RefinePanel(() => state.user, (index) => state.items.get(index), send);
 const storage = new StorageUI(() => state.user, (index) => state.items.get(index), send);
 // 查看装备. The server answers C.Inspect with the whole of someone's equipment, which is
@@ -277,6 +283,8 @@ function leaveWorld() {
   characterStats.reset();
   playerTrade.reset();
   group.reset();
+  relations.reset();
+  buffBar.reset();
   refine.reset();
   experience.reset();
   showCharacterTab("equipment");
@@ -889,6 +897,18 @@ function receive(type, p) {
     case "AddBuff":
     case "RemoveBuff":
       characterStats.receive(type, p);
+      buffBar.receive(type, p);
+      break;
+    // A paused buff keeps its stats (UserObject.RefreshBuffs), so only the strip cares.
+    case "PauseBuff":
+      buffBar.receive(type, p);
+      break;
+    case "MentorUpdate":
+    case "MentorRequest":
+    case "LoverUpdate":
+    case "MarriageRequest":
+    case "DivorceRequest":
+      relations.receive(type, p);
       break;
     case "NewItemInfo":
       if (p.Info) {
@@ -1196,7 +1216,21 @@ $("open-skills").onclick = () => {
   skills.render();
 };
 $("close-skills").onclick = () => { $("skills-panel").hidden = true; };
-$("open-group").onclick = () => group.toggle();
+// The two panels share a place on screen, so opening one closes the other.
+$("open-group").onclick = () => { relations.close(); group.toggle(); };
+$("open-relations").onclick = () => { $("group-panel").hidden = true; relations.toggle(); };
+$("relation-close").onclick = () => relations.close();
+$("mentor-add").onclick = () => relations.addMentor($("mentor-name").value);
+$("mentor-name").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") { event.preventDefault(); relations.addMentor($("mentor-name").value); }
+});
+$("mentor-cancel").onclick = () => relations.cancelMentor();
+$("mentor-allow").onclick = () => relations.toggleMentor();
+$("marry").onclick = () => relations.propose();
+$("divorce").onclick = () => relations.divorce();
+$("marriage-allow").onclick = () => relations.toggleMarriage();
+$("relation-accept").onclick = () => relations.answer(true);
+$("relation-decline").onclick = () => relations.answer(false);
 $("group-close").onclick = () => { $("group-panel").hidden = true; };
 $("group-add").onclick = () => group.invite($("group-name").value);
 $("group-name").addEventListener("keydown", (event) => {
@@ -1339,6 +1373,7 @@ window.addEventListener("keydown", (e) => {
     state.path = [];
     $("inventory").hidden = true;
     $("equipment").hidden = true;
+    relations.close();
     inventory.hideDetails();
   }
 });

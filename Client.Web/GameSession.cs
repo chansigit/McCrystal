@@ -211,6 +211,13 @@ public static class GameSession
             // Parties.
             "AddMember" => typeof(C.AddMember), "DelMember" => typeof(C.DelMember),
             "GroupInvite" => typeof(C.GroupInvite), "SwitchGroup" => typeof(C.SwitchGroup),
+            // 师徒 and 结婚. Only AddMentor names anybody; a proposal goes to whoever the player
+            // is facing, and the rest are bare switches and answers.
+            "AddMentor" => typeof(C.AddMentor), "MentorReply" => typeof(C.MentorReply),
+            "AllowMentor" => typeof(C.AllowMentor), "CancelMentor" => typeof(C.CancelMentor),
+            "MarriageRequest" => typeof(C.MarriageRequest), "MarriageReply" => typeof(C.MarriageReply),
+            "DivorceRequest" => typeof(C.DivorceRequest), "DivorceReply" => typeof(C.DivorceReply),
+            "ChangeMarriage" => typeof(C.ChangeMarriage),
             // Refining, and the appraisal that follows it.
             "RefineItem" => typeof(C.RefineItem), "CheckRefine" => typeof(C.CheckRefine),
             "DepositRefineItem" => typeof(C.DepositRefineItem),
@@ -277,6 +284,8 @@ public static class GameSession
             throw new InvalidDataException("Invalid group invite");
         if (packet is C.DelMember kick && !CharacterName.IsMatch(kick.Name ?? string.Empty))
             throw new InvalidDataException("Invalid group removal");
+        if (packet is C.AddMentor master && !CharacterName.IsMatch(master.Name ?? string.Empty))
+            throw new InvalidDataException("Invalid mentor request");
         // A player's own keys are 1..16, F1..F8 then Ctrl+F1..F8; 0 clears the binding.
         // MirConnection.MagicKey routes anything above 16 to a hero this client never
         // spawns (Server/MirNetwork/MirConnection.cs:1543-1553).
