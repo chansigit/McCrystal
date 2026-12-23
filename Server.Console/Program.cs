@@ -36,6 +36,10 @@ namespace Server.Console
                 }
 
                 Settings.Load();
+                // Saving on shutdown writes every value held in memory. An edit made to the file
+                // while the server ran would be lost, so an edited file is left as it is.
+                var settingsPath = Path.Combine(Settings.ConfigPath, "Setup.ini");
+                var settingsLoaded = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : null;
 
                 // --sim turns the virtual clock on for this run only; --sim-speed and
                 // --sim-tick override its pace. The values in Setup.ini are put back
@@ -223,7 +227,10 @@ namespace Server.Console
 
                 (Settings.SimulationEnabled, Settings.SimulationSpeed, Settings.SimulationTickMs,
                     Settings.SimulationSeed, Settings.SimulationHashSeconds) = simulationConfigured;
-                Settings.Save();
+                if (settingsLoaded == null || !File.Exists(settingsPath) || File.ReadAllText(settingsPath) == settingsLoaded)
+                    Settings.Save();
+                else
+                    System.Console.WriteLine($"{settingsPath} was edited while the server ran; kept as edited.");
                 return exitCode;
             }
             catch (Exception ex)

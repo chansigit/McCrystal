@@ -174,6 +174,9 @@ typo that reads only one way.
 - **Doors** never opened: the server read a 12-byte cell's door from byte 8 instead of 6.
 - **`DropRate`** was 0.5 in the pack's `Setup.ini`, which halved every chance in the drop
   tables, certain ones included: half of all carcasses held nothing. It is 1 now.
+- **Casting range** is 13 cells for every spell instead of Crystal's 9, at the user's request.
+- **Settings edited while the server ran** were written over on shutdown, which is how `DropRate`
+  went back to 0.5 once. `Server.Console` now leaves an edited `Setup.ini` alone.
 - **Start points**: `StartPoint.txt` includes every town, so a new character may start in
   白日门. Left as it is until decided.
 - **Amulets** carry 1.76's Shape 5, and `GetAmulet` looks for 0, so spells that burn one fail.
