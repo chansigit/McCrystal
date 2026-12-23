@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { castError, manaCost, skillModes, keyName, slotForKey, SKILL_KEYS } from "./skills.js";
+import { castAim, castError, manaCost, skillModes, keyName, slotForKey, SKILL_KEYS } from "./skills.js";
 
 const fireball = { Spell: 31, BaseCost: 5, LevelCost: 2, Level: 3, Range: 8 };
 const user = () => ({ ObjectID: 1, MP: 100, Location: { X: 10, Y: 10 }, Magics: [fireball] });
@@ -59,4 +59,16 @@ test("a slot answers to its letter and to its function key", () => {
   }
   // Letters that already mean something else must never become a slot.
   for (const taken of "WASDICKMH") assert.ok(!SKILL_KEYS.includes(taken), taken);
+});
+
+test("a skill key aims at what the pointer is on", () => {
+  const user = { ObjectID: 1, Location: { X: 5, Y: 5 } }, wolf = { ObjectID: 2, kind: "monster", Location: { X: 8, Y: 5 } };
+  const cell = { X: 9, Y: 9 };
+  assert.deepEqual(castAim(36, user, wolf, cell, null), { target: wolf, point: wolf.Location });
+  assert.equal(castAim(36, user, null, cell, null), null);
+  assert.equal(castAim(36, user, null, cell, wolf).target, wolf);
+  assert.equal(castAim(36, user, null, cell, { ...wolf, Dead: true }), null);
+  assert.deepEqual(castAim(39, user, null, cell, wolf), { target: null, point: cell });
+  assert.equal(castAim(61, user, null, cell, wolf).target, user);
+  assert.equal(castAim(43, user, wolf, cell, null).target, user);
 });

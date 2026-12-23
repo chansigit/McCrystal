@@ -8,7 +8,11 @@ export class GameAudio {
     window.addEventListener("keydown", unlock, { capture: true });
     document.addEventListener("click", (event) => {
       const button = event.target.closest?.("button");
-      if (button && !button.disabled) this.play(10104);
+      if (!button || button.disabled) return;
+      // An item slot names its item's sound, or none; the second click of a double says nothing.
+      const own = button.dataset?.sound;
+      if (own === undefined) this.play(10104);
+      else if (own && event.detail < 2) this.play(Number(own));
     }, { capture: true });
     document.getElementById("sound-toggle").onclick = () => {
       this.muted = !this.muted; this.update();

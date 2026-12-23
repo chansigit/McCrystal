@@ -162,6 +162,24 @@ export class World {
     });
     this.app.ticker.add(() => this.draw());
   }
+  hoverCell() { return this.hoverPointer && this.floor ? this.pointerCell(this.hoverPointer) : null; }
+  /// <summary>The living monster or player under the pointer, by sprite and then by cell.</summary>
+  hoverTarget() {
+    const cell = this.hoverCell();
+    if (!cell) return null;
+    const r = this.app.canvas.getBoundingClientRect(), scale = this.objects.scale.x;
+    const point = { X: (this.hoverPointer.clientX - r.left - this.objects.x) / scale,
+      Y: (this.hoverPointer.clientY - r.top - this.objects.y) / scale };
+    const actors = [...this.entities.values()].filter((e) => ["monster", "player"].includes(e.kind) &&
+      !e.Dead && !e.Hidden && e.ObjectID !== this.user?.ObjectID);
+    const candidates = [];
+    for (const entity of actors) {
+      const sprite = this.nodes.get(`entity:${entity.ObjectID}`);
+      if (sprite?.visible) candidates.push({ entity, z: sprite.zIndex,
+        bounds: { x: sprite.x, y: sprite.y, width: sprite.width, height: sprite.height } });
+    }
+    return hitSprite(point, candidates) || actors.find((e) => e.Location?.X === cell.X && e.Location?.Y === cell.Y) || null;
+  }
   pointerCell(pointer) {
     const r = this.app.canvas.getBoundingClientRect();
     return {

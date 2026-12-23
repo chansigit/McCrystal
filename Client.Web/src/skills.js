@@ -46,6 +46,19 @@ export function castError(user, magic, target, location, now, readyAt = 0) {
   if (magic.Range && tileDistance(user.Location, location) > magic.Range) return "目标超出施法距离";
   return "";
 }
+// Help goes to the caster when the pointer is on nobody.
+const HELPFUL = new Set([61, 74, 77, 84, 85]);
+/// <summary>Who and where a spell goes, from what the pointer is on; null when it has no aim.</summary>
+// `last` is the monster aimed at before, which native keeps as MagicObject.
+export function castAim(spell, user, hovered, cell, last) {
+  const mode = skillModes.get(spell);
+  if (mode === "self") return { target: user, point: user.Location };
+  const at = (target) => ({ target, point: target.Location });
+  if (hovered && !hovered.Dead) return at(hovered);
+  if (mode === "ground") return cell ? { target: null, point: cell } : null;
+  if (HELPFUL.has(spell)) return at(user);
+  return last && !last.Dead && !last.Hidden ? at(last) : null;
+}
 export class Skills {
   constructor(getUser, send, world, stopMovement, lockAction) {
     this.getUser = getUser; this.send = send; this.world = world;
@@ -56,33 +69,31 @@ export class Skills {
   }
   reset() {
     clearTimeout(this.timeout);
-    this.selected = null; this.queued = null; this.pending = null; this.binding = null;
+    this.queued = null; this.pending = null; this.binding = null; this.lastTarget = null;
     this.readyAt = new Map(); this.lastCast = new Map();
     this.globalReadyAt = 0;
     document.getElementById("skill-status").textContent = "";
-    document.getElementById("game").classList.remove("aiming");
   }
   cancel() {
-    this.selected = null; this.queued = null;
+    this.queued = null;
     this.status("");
-    document.getElementById("game").classList.remove("aiming");
     this.render();
   }
   status(text) { document.getElementById("skill-status").textContent = text; }
-  select(spell) {
-    const magic = this.getUser()?.Magics.find((entry) => entry.Spell === spell);
+  // GameScene.UseMagic: the key casts at once, at whatever the pointer is on.
+  cast(spell) {
+    const user = this.getUser(), magic = user?.Magics.find((entry) => entry.Spell === spell);
     if (!magic || !skillModes.has(spell) || this.pending) return;
-    this.stopMovement(); this.selected = spell; this.queued = null; this.status("");
-    this.world.preloadSpell(spell);
-    document.getElementById("game").classList.toggle("aiming", skillModes.get(spell) !== "self");
-    if (skillModes.get(spell) === "self") this.aim(this.getUser().Location, this.getUser());
-    this.render();
-  }
-  aim(point, target) {
-    if (this.selected == null) return false;
-    this.queued = { spell: this.selected, point, targetID: target?.ObjectID ?? 0 };
+    // A key pressed just before the last cast is over waits for it; an earlier one is dropped,
+    // since a queued cast holds the player still.
+    if (this.globalReadyAt - performance.now() > 500) return;
+    const aim = castAim(spell, user, this.world.hoverTarget(), this.world.hoverCell(),
+      this.world.entities.get(this.lastTarget) || this.world.entities.get(this.world.selectedID));
+    if (!aim) { this.status(skillModes.get(spell) === "target" ? "请把鼠标指在目标上" : "请把鼠标指在地面上"); return; }
+    this.status(""); this.world.preloadSpell(spell);
     this.stopMovement();
-    return true;
+    this.queued = { spell, point: aim.point, targetID: aim.target?.ObjectID ?? 0 };
+    if (aim.target?.kind === "monster") this.lastTarget = aim.target.ObjectID;
   }
   process() {
     if (this.pending) return true;
@@ -114,7 +125,7 @@ export class Skills {
     } else if (type === "RemoveMagic") {
       if (!Number.isInteger(p.PlaceId) || p.PlaceId < 0 || p.PlaceId >= user.Magics.length) return;
       const removed = user.Magics.splice(p.PlaceId, 1)[0];
-      if (removed?.Spell === this.selected) this.cancel();
+      if (removed?.Spell === this.queued?.spell) this.cancel();
       this.render();
     } else if (type === "MagicLeveled" && p.ObjectID === user.ObjectID) {
       const magic = user.Magics.find((entry) => entry.Spell === p.Spell);
@@ -198,7 +209,7 @@ export class Skills {
   hotkey(number) {
     const magics = this.getUser()?.Magics || [];
     const magic = magics.find((entry) => entry.Key === number);
-    if (magic) this.select(magic.Spell);
+    if (magic) this.cast(magic.Spell);
   }
   render() {
     this.stale = document.activeElement?.classList?.contains("skill-key") ?? false;
@@ -207,7 +218,6 @@ export class Skills {
     for (const magic of this.getUser()?.Magics || []) {
       const button = document.createElement("button"); button.className = "skill-entry";
       button.type = "button";
-      button.setAttribute("aria-pressed", String(this.selected === magic.Spell));
       button.title = `${magic.Name} · MP ${manaCost(magic)} · 距离 ${magic.Range} · 点击后按键设置快捷键`;
       const icon = document.createElement("img"); icon.alt = "";
       icon.src = `/assets/frame?library=MagIcon2&index=${magic.Icon * 2}`;

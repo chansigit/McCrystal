@@ -1,6 +1,7 @@
 import { createIcons, Shirt, PackageOpen, FlaskConical, Trash2, Split } from "lucide";
 import { BELT_SIZE, equipmentNames, usableTypes, equipSlot, canEquipAt, emptyBagSlot, applyInventoryPacket, equipRefusal, requirementText, placeItem, clampCount } from "./inventory.js";
 import { equippedWeapon } from "./appearance.js";
+import { itemGainSound } from "./item-sounds.js";
 
 const $ = (id) => document.getElementById(id);
 // A command is settled by the packet the server answers it with; only a split is
@@ -150,6 +151,8 @@ export class InventoryUI {
     button.draggable = !!item && this.available();
     button.setAttribute("aria-label", `${label}${item ? `：${info?.Name || "未知物品"}，${item.Count} 个` : "：空"}`);
     button.title = button.getAttribute("aria-label");
+    // The belt uses what it holds, and using it makes the sound.
+    button.dataset.sound = info && !quick ? itemGainSound(info) : "";
     if (this.selected?.grid === ref.grid && this.selected?.index === ref.index) button.classList.add("selected");
     if (info) {
       const img = document.createElement("img");

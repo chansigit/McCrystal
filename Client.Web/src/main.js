@@ -28,6 +28,7 @@ import { Skills, slotForKey } from "./skills.js";
 import { uiScale } from "./ui-scale.js";
 import { makeDraggable } from "./drag.js";
 import { GameAudio } from "./audio.js";
+import { castSounds, swingSound } from "./spell-sounds.js";
 import { chatCommand } from "./chat.js";
 import { NPCDialog } from "./npc.js";
 import { Shop } from "./shop.js";
@@ -143,7 +144,6 @@ const world = new World($("game"), (point, entity, running, forced, harvesting) 
     attack(directionTo(state.user.Location, point));
     return;
   }
-  if (!running && skills.aim(point, entity)) return;
   skills.cancel();
   cancelAttack();
   if (!running && point.X === state.user.Location.X && point.Y === state.user.Location.Y) {
@@ -324,6 +324,17 @@ function moveObject(object, data) {
 function playActorSound(actor, event) {
   const sound = actorSound(actor, event);
   if (sound !== null && audible(actor, state.user)) gameAudio.play(sound);
+}
+function playCastSounds(caster, p) {
+  if (!caster?.Location) return;
+  const distance = p.Target ? Math.max(Math.abs(p.Target.X - caster.Location.X), Math.abs(p.Target.Y - caster.Location.Y)) : 0;
+  const epoch = gameAudio.epoch;
+  for (const { sound, delay } of castSounds(p.Spell, { gender: caster.Gender, cast: p.Cast, distance })) {
+    if (!delay) { gameAudio.play(sound); continue; }
+    // Fetched ahead, so it is ready on time; dropped if the map changes first.
+    if (gameAudio.context) gameAudio.load(sound);
+    setTimeout(() => { if (gameAudio.epoch === epoch) gameAudio.play(sound); }, delay);
+  }
 }
 function receive(type, p) {
   switch (type) {
@@ -709,8 +720,11 @@ function receive(type, p) {
       const o = world.entities.get(p.ObjectID);
       if (o) {
         o.Direction = p.Direction;
-        if (beginAttackAnimation(o, performance.now(), attackAction(o, p.Type)))
+        if (beginAttackAnimation(o, performance.now(), attackAction(o, p.Type))) {
           playActorSound(o, "attack");
+          const art = o.kind === "player" && audible(o, state.user) ? swingSound(p.Spell, o.Gender) : null;
+          if (art !== null) gameAudio.play(art);
+        }
       }
       break;
     }
@@ -869,12 +883,14 @@ function receive(type, p) {
     case "MagicCast":
     case "Magic":
       skills.receive(type, p);
-      if (type === "Magic" && p.Cast) gameAudio.play(20000 + p.Spell * 10 + 1);
+      if (type === "Magic") playCastSounds(state.user, p);
       break;
     case "ObjectMagic": {
       if (p.ObjectID === state.user?.ObjectID && !p.SelfBroadcast) break;
       const caster = p.ObjectID === state.user?.ObjectID ? state.user : world.entities.get(p.ObjectID);
       if (caster && p.Cast) { caster.castStartedAt = performance.now(); caster.castUntil = caster.castStartedAt + 600; }
+      // S.Magic already sounded the player's own.
+      if (caster && caster !== state.user && audible(caster, state.user)) playCastSounds(caster, p);
       if (p.Cast) { world.showCastSpell(p.Spell, caster); world.showSpell(p.Spell, p.TargetID, p.Target); }
       break;
     }
@@ -1139,6 +1155,8 @@ function attack(direction = state.user?.Direction) {
   send("Attack", { Direction: d, Spell: spell });
   if (spell) swordArts.spent(spell);
   gameAudio.play(state.user.Weapon >= 0 ? 10052 : 10056);
+  const art = swingSound(spell, state.user.Gender);
+  if (art !== null) gameAudio.play(art);
   state.user.Direction = d;
   state.user.attackStartedAt = performance.now();
   state.user.attackAction = playerAttackAction(world.attackInput.shift, state.attackTarget != null);

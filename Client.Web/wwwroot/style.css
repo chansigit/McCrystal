@@ -723,7 +723,6 @@ progress::-moz-progress-bar {
   #weight-bar { display: block; }
   #weight-label, #space-label, #hud-gold { display: inline; }
 }
-#game.aiming { cursor: crosshair; }
 #skills-panel { position:fixed; right:16px; top:70px; width:264px; height:378px; overflow:hidden; background:url("/assets/frame?library=Title&index=504") 0 0/100% 100% no-repeat; padding:90px 8px 8px; color:#ded3ad; image-rendering:pixelated; }
 #skills-panel header { position:absolute; inset:0 0 auto; display:flex; justify-content:space-between; align-items:center; }
 #skills-panel h2 { font:12px serif; margin:5px 10px; }
