@@ -251,15 +251,31 @@ export class Skills {
   repeat(number) {
     if (this.pending || this.queued) return;
     const magic = (this.getUser()?.Magics || []).find((entry) => entry.Key === number);
-    if (!magic || performance.now() < Math.max(this.globalReadyAt, this.spellReadyAt(magic.Spell))) return;
+    if (!magic || TOGGLES.includes(magic.Spell) || performance.now() < Math.max(this.globalReadyAt, this.spellReadyAt(magic.Spell))) return;
     this.cast(magic.Spell);
   }
   /// <summary>Casts the skill on a key; false when the key has none and may do its other job.</summary>
   hotkey(number) {
     const magics = this.getUser()?.Magics || [];
     const magic = magics.find((entry) => entry.Key === number);
-    if (magic) this.cast(magic.Spell);
+    if (magic && TOGGLES.includes(magic.Spell)) this.toggleArt(magic);
+    else if (magic) this.cast(magic.Spell);
     return !!magic;
+  }
+  /// <summary>Flips 刺杀剑术 or 半月弯刀, or lights 烈火剑法, and says what came of it.</summary>
+  toggleArt(magic) {
+    const arts = this.swordArts, { Spell: spell, Name: name } = magic;
+    if (!arts) return;
+    if (spell === FLAMING_SWORD) {
+      const wait = arts.flameWait();
+      if (arts.active(spell)) this.status(`${name}已引燃，贴身砍一刀就会打出`);
+      else if (manaCost(magic) >= this.getUser().MP) this.status("魔法不足");
+      else if (wait > 0) this.status(`${name}还要等 ${Math.ceil(wait / 1000)} 秒`);
+      else if (arts.toggle(spell)) this.status(`${name}引燃，贴身砍一刀就会打出`);
+    } else if (arts.toggle(spell)) this.status(`${name}：${arts.active(spell) ? "开" : "关"}`);
+    const label = document.getElementById("skill-status"), said = label.textContent;
+    setTimeout(() => { if (label.textContent === said) this.status(""); }, 2500);
+    this.render();
   }
   render() {
     this.stale = document.activeElement?.classList?.contains("skill-key") ?? false;
@@ -285,7 +301,7 @@ export class Skills {
       const row = document.createElement("div"); row.className = "skill-row";
       const select = this.keySelect(magic);
       // 刺杀剑术 and 半月弯刀 are switches and 烈火剑法 is armed one swing at a time, so the
-      // three of them get a button here instead of a hotkey: there is nothing to aim at.
+      // three of them get a button here; their hotkey does the same.
       const arts = this.swordArts;
       let toggle = null;
       if (arts && TOGGLES.includes(magic.Spell)) {
@@ -297,7 +313,7 @@ export class Skills {
         toggle.title = magic.Spell === FLAMING_SWORD
           ? "烈火剑法：点一次燃一剑，耗魔由服务端扣"
           : `${magic.Name}：开着的时候自动附在下一次攻击上`;
-        toggle.onclick = (event) => { event.stopPropagation(); arts.toggle(magic.Spell); this.render(); };
+        toggle.onclick = (event) => { event.stopPropagation(); this.toggleArt(magic); };
       }
       // Native's skill list opens AssignKeyPanel on click; it does not cast. Casting is
       // the hotkey (MainDialogs.cs:3292-3313).

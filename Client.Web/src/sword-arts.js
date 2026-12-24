@@ -13,6 +13,8 @@ export const ATTACK_SPELLS = new Set([SLAYING, THRUSTING, HALF_MOON, FLAMING_SWO
 export const TOGGLE_ON = 1, TOGGLE_OFF = 0;
 // GameScene.ToggleTime: the native client refuses a second flip inside a second.
 export const TOGGLE_INTERVAL = 1000;
+// HumanObject.SpellToggle lights 烈火剑法 once in this long, used or not, and refuses in silence.
+export const FLAME_INTERVAL = 10000;
 
 export function pointMove(point, direction, distance = 1) {
   const step = directions[direction] || [0, 0];
@@ -70,6 +72,7 @@ export class SwordArts {
     // -Infinity rather than 0: the interval below must not swallow the first press
     // of a session, which at a monotonic clock's origin is exactly zero.
     this.toggledAt = -Infinity;
+    this.flameAt = -Infinity;
     this.onChange = null;
   }
   known(spell) { return !!this.getUser()?.Magics?.some((magic) => magic.Spell === spell); }
@@ -98,11 +101,16 @@ export class SwordArts {
     }
     return true;
   }
+  /// <summary>How long until the server will light 烈火剑法 again.</summary>
+  flameWait(now = performance.now()) { return Math.max(0, this.flameAt + FLAME_INTERVAL - now); }
   // S.SpellToggle: the server arming 攻杀剑术 for the next swing, or confirming 烈火剑法.
   receive(p, userID) {
     if (p.ObjectID !== userID) return;
     if (p.Spell === SLAYING) this.state.slaying = !!p.CanUse;
-    else if (p.Spell === FLAMING_SWORD) this.state.flamingSword = !!p.CanUse;
+    else if (p.Spell === FLAMING_SWORD) {
+      this.state.flamingSword = !!p.CanUse;
+      if (p.CanUse) this.flameAt = performance.now();
+    }
     else return;
     this.onChange?.();
   }

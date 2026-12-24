@@ -102,3 +102,13 @@ test("攻杀剑术 is armed by the server and spent by one swing", () => {
   assert.equal(arts.state.slaying, false);
   assert.deepEqual(TOGGLES, [THRUSTING, HALF_MOON, FLAMING_SWORD], "攻杀剑术 is not a switch");
 });
+
+test("烈火剑法 can be lit again ten seconds after the server last lit it, spent or not", () => {
+  const user = { ObjectID: 1, MP: 100, Magics: [{ Spell: FLAMING_SWORD, BaseCost: 1, Level: 0, LevelCost: 0 }] };
+  const arts = new SwordArts(() => user, () => true, null);
+  assert.equal(arts.flameWait(), 0);
+  arts.receive({ ObjectID: 1, Spell: FLAMING_SWORD, CanUse: true }, 1);
+  arts.spent(FLAMING_SWORD);
+  assert.ok(arts.flameWait() > 9000 && arts.flameWait() <= 10000);
+  assert.equal(arts.flameWait(arts.flameAt + 10000), 0);
+});
