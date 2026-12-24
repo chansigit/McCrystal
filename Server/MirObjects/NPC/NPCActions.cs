@@ -16,6 +16,7 @@
     public enum ActionType
     {
         Move,
+        Sail,
         InstanceMove,
         GiveGold,
         TakeGold,

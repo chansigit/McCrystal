@@ -162,6 +162,10 @@ namespace Server.MirEnvir
 
                     if (light >= 100 && light <= 119)
                         Cells[x, y].FishingAttribute = (sbyte)(light - 100);
+
+                    // The ground is drawn two cells by two, so the tile is on the even one.
+                    if (!Cells[x, y].Valid)
+                        Cells[x, y].Water = IsWaterTile(BitConverter.ToInt16(fileBytes, 52 + ((x & ~1) * Height + (y & ~1)) * 12) & 0x7FFF);
                 }
         }
         
@@ -684,6 +688,13 @@ namespace Server.MirEnvir
         {
             return Cells[x, y];
         }
+
+        /// <summary>The two seas of the classic Tiles library; the web client knows the same (sailing.js).</summary>
+        private static bool IsWaterTile(int tile) => tile is >= 1801 and <= 1805 or >= 3001 and <= 3005;
+
+        /// <summary>Water a boat can be on. Nobody walks there, so whoever stands on it is in a boat.</summary>
+        public bool IsWater(Point location) => Settings.Sailing &&
+            location.X >= 0 && location.X < Width && location.Y >= 0 && location.Y < Height && GetCell(location).Water;
 
         public bool ValidPoint(Point location)
         {
@@ -2547,6 +2558,7 @@ namespace Server.MirEnvir
         public List<MapObject> Objects { get { return objects ?? Empty; } }
         public CellAttribute Attribute;
         public sbyte FishingAttribute = -1;
+        public bool Water;
 
         public void Add(MapObject mapObject)
         {

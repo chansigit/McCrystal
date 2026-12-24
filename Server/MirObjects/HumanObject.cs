@@ -2403,6 +2403,47 @@ namespace Server.MirObjects
                 }
             }
         }
+        /// <summary>In a boat: the only thing that puts anyone on water, so nothing else needs to remember it.</summary>
+        public bool Afloat => CurrentMap != null && CurrentMap.IsWater(CurrentLocation);
+
+        private bool boarding;
+        protected override bool Boarding(Map map, Point location) => boarding && map.IsWater(location);
+
+        /// <summary>Puts this character in a boat on the water at a point.</summary>
+        public bool Embark(Map map, Point location)
+        {
+            boarding = true;
+            try { return Teleport(map, location, false); }
+            finally { boarding = false; }
+        }
+
+        private long landingRefused;
+        /// <summary>Jumps ashore over the rocks ahead, up to eight cells; never onto a rock with no way inland.</summary>
+        private bool Land(MirDirection dir)
+        {
+            for (int i = 1; i <= 8; i++)
+            {
+                Point cell = Functions.PointMove(CurrentLocation, dir, i);
+                if (!CurrentMap.ValidPoint(cell) || !CurrentMap.CheckDoorOpen(cell) || CurrentMap.GetCell(cell).Objects.Any(ob => ob.Blocking)) continue;
+                if (!SeaRoutes.Reaches(cell, 300, CurrentMap.ValidPoint)) continue;
+
+                Direction = dir;
+                if (!Teleport(CurrentMap, cell, false)) return false;
+                ActionTime = Envir.Time + GetDelayTime(MoveDelay);
+                return true;
+            }
+
+            if (Envir.Time >= landingRefused)
+            {
+                landingRefused = Envir.Time + Settings.Second * 5;
+                ReceiveChat("这边礁石太多，靠不了岸，换个地方试试。", ChatType.System);
+            }
+            return false;
+        }
+        /// <summary>Called after a step or a run on water.</summary>
+        protected virtual void Sailed()
+        {
+        }
         public virtual bool CheckMovement(Point location)
         {
             return false;
@@ -2417,8 +2458,10 @@ namespace Server.MirObjects
 
             Point location = Functions.PointMove(CurrentLocation, dir, 1);
 
-            if (!CurrentMap.ValidPoint(location))
+            if (!CurrentMap.ValidPoint(location) && !(Afloat && CurrentMap.IsWater(location)))
             {
+                if (Afloat && Land(dir)) return true;
+
                 Enqueue(new S.UserLocation { Direction = Direction, Location = CurrentLocation });
                 return false;
             }
@@ -2516,6 +2559,7 @@ namespace Server.MirObjects
                 }
             }
 
+            if (Afloat) Sailed();
             return true;
         }
         public bool Run(MirDirection dir)
@@ -2525,7 +2569,8 @@ namespace Server.MirObjects
                 Walk(dir);
             }
 
-            var steps = RidingMount || ActiveSwiftFeet && !Sneaking ? 3 : 2;
+            bool afloat = Afloat;
+            var steps = afloat || RidingMount || ActiveSwiftFeet && !Sneaking ? 3 : 2;
 
             if (!CanMove || !CanWalk || !CanRun)
             {
@@ -2558,7 +2603,7 @@ namespace Server.MirObjects
             for (int j = 1; j <= steps; j++)
             {
                 location = Functions.PointMove(CurrentLocation, dir, j);
-                if (!CurrentMap.ValidPoint(location))
+                if (!(afloat ? CurrentMap.IsWater(location) : CurrentMap.ValidPoint(location)))
                 {
                     Enqueue(new S.UserLocation { Direction = Direction, Location = CurrentLocation });
                     return false;
@@ -2622,7 +2667,7 @@ namespace Server.MirObjects
             CellTime = Envir.Time + 500;
             ActionTime = Envir.Time + GetDelayTime(MoveDelay);
 
-            if (!RidingMount)
+            if (!RidingMount && !afloat)
                 _runCounter++;
 
             if (_runCounter > 10)
@@ -2650,6 +2695,7 @@ namespace Server.MirObjects
                 }
             }
 
+            if (Afloat) Sailed();
             return true;
         }
         protected virtual void Moved()
@@ -7493,6 +7539,8 @@ namespace Server.MirObjects
 
         public override void ApplyPoison(Poison p, MapObject Caster = null, bool NoResist = false, bool ignoreDefence = true)
         {
+            if (GMNeverDie) return;
+
             if (Caster != null && !NoResist)
             {
                 if (((Caster.Race != ObjectType.Player) || Settings.PvpCanResistPoison) && (Envir.Random.Next(Settings.PoisonResistWeight) < Stats[Stat.PoisonResist]))

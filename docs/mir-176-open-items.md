@@ -22,6 +22,13 @@ since Crystal's AI 26 broadcasts nothing but `S.ObjectRangeAttack`.
 
 ## Built since this list was written
 
+**航海 (sailing) is ours, not 1.76's.** `Sailing` in Setup.ini turns it on. The maps mark water
+only by its ground tile, so `Map.IsWaterTile` and `src/sailing.js` both know the ten tiles;
+standing on water is what being in a boat means, and nothing else records it. Three 船夫, added
+by `NpcStage.cs`, put a player on the water with the script command `SAIL map x y fare`, and
+`Envir/SeaRoutes.txt` joins the sides of maps. The boat is drawn in code. Still empty: sea
+monsters, treasure and fishing.
+
 **挖矿 (mining) works.** Nothing ever came out of the rock: `Configs/Mines.ini` named the
 ores in English (`GoldOre`), which matched no item here, and the browser client had no way
 to dig. The table now has the official five ores (铜矿 was missing) under their own names,
@@ -231,8 +238,24 @@ from there.
 Related, and only checkable in game: **1.76's maps are not classic's maps.** Bichon
 Province is 700x700 here against a different file entirely in `classic`, and Moonglow
 Isle likewise. 1.76's Bichon has the lotus pond people farm 重装衣服 at; classic's does
-not. The minimap art is WeMade's original, so where the geometry differs the radar
-picture and the terrain under the player may not line up.
+not. The client's minimap art (`mmap.Lib`) is of a later edition's maps, so the pack
+carries its own: `MapArt/*.webp`, one picture for each of 385 maps, drawn from the map
+files by `Tools/MapArt/render.py`. Run it again when a map changes. The web client uses
+them and falls back on `mmap.Lib`; the native client still shows the old ones. `T118`
+is in a format the tool does not read.
+
+### New scenery in the web client
+
+The 景物 switch in the top bar goes back to the classic art at any time.
+
+- **Trees.** Of the seven big leafy trees, the commonest (about 3,900 copies) is redrawn:
+  `Tools/TreeArt/grow.py` grows and renders three of it in Blender, `pack.py` puts them in
+  `Client.Web/wwwroot/trees`, and `trees.js` finds the classic strips on the map and draws
+  a whole tree in their place. The other six (first frames 1360, 1368, 1386, 1395, 1401
+  and 1412 of `Objects.Lib`) each need a species in `grow.py` and a line in `KINDS`.
+- **Water.** `water.js` is one filter over the ground: what is blue there is water. Shore
+  pieces have water painted in, so they are drawn with the ground; `shore-art.js` lists
+  them, written by `Tools/WaterArt/shore.py`.
 
 ## Optional polish
 

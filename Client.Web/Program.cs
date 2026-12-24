@@ -104,6 +104,8 @@ app.MapGet("/assets/map", (string name, GameAssets assets) =>
     try { return Results.Json(assets.Map(name)); }
     catch (Exception e) when (e is ArgumentException or IOException) { return Results.NotFound(); }
 });
+app.MapGet("/assets/mapart", (string name, GameAssets assets) =>
+    assets.MapArt(name) is { } path ? Results.File(path, "image/webp") : Results.NotFound());
 app.Map("/game", async context =>
 {
     var origin = context.Request.Headers.Origin.ToString();

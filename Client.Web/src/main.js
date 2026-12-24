@@ -1197,9 +1197,13 @@ function cancelAttack() {
   state.mining = null;
 }
 // Remembers the wall being dug and the cell it is dug from, so being moved ends it.
+// How many cells a run covers: HumanObject.Run.
+function stride() {
+  return world.afloat() || state.user.RidingMount || (state.user.Sprint && !state.user.Sneaking) ? 3 : 2;
+}
 function startMining(point) {
   const user = state.user, direction = directionTo(user.Location, point);
-  const can = direction >= 0 && holdsPickaxe(user, state.items.get(user.Equipment?.[0]?.ItemIndex)) &&
+  const can = direction >= 0 && !world.afloat() && holdsPickaxe(user, state.items.get(user.Equipment?.[0]?.ItemIndex)) &&
     world.wallAhead(direction);
   state.mining = can ? { direction, X: user.Location.X, Y: user.Location.Y } : null;
   return can;
@@ -1432,6 +1436,10 @@ $("chat").addEventListener("keydown", (e) => {
     if (line !== null) { $("chat").value = line; $("chat").setSelectionRange(line.length, line.length); }
   }
 });
+const sceneryStyle = $("scenery-style");
+sceneryStyle.value = localStorage.getItem("crystal-scenery") === "classic" ? "classic" : "new";
+world.classicScenery = sceneryStyle.value === "classic";
+sceneryStyle.onchange = () => { localStorage.setItem("crystal-scenery", sceneryStyle.value); sceneryStyle.blur(); world.classicScenery = sceneryStyle.value === "classic"; };
 const uiSize = $("ui-size");
 uiSize.value = localStorage.getItem("crystal-ui-size") || "0";
 if (!uiSize.value) uiSize.value = "0";
@@ -1604,17 +1612,22 @@ setInterval(() => {
     target = { X: state.user.Location.X + dx, Y: state.user.Location.Y + dy };
     state.turnPoint = target;
     running = false;
-    const distance = state.user.RidingMount || (state.user.Sprint && !state.user.Sneaking) ? 3 : 2;
+    const distance = stride();
     state.path = world.straightPath(directionTo(state.user.Location, target), distance);
     target = state.path[0];
   } else {
     if (world.runPointer) {
       state.destination = world.pointerCell(world.runPointer);
       state.turnPoint = state.destination;
-      const distance = state.user.RidingMount || (state.user.Sprint && !state.user.Sneaking) ? 3 : 2;
+      const distance = stride();
       const remaining = Math.max(Math.abs(state.destination.X - state.user.Location.X),
         Math.abs(state.destination.Y - state.user.Location.Y));
-      state.path = world.straightPath(directionTo(state.user.Location, state.destination), Math.min(distance, remaining));
+      const heading = directionTo(state.user.Location, state.destination);
+      state.path = world.straightPath(heading, Math.min(distance, remaining));
+      // A boat under way slips past a reef instead of stopping at it.
+      if (world.afloat() && heading >= 0 && remaining > 2)
+        for (const side of [1, 7, 2, 6])
+          if (!state.path.length) state.path = world.straightPath((heading + side) % 8, distance);
       running = true;
     } else if (world.walkPointer) {
       const point = world.pointerCell(world.walkPointer);
@@ -1626,6 +1639,16 @@ setInterval(() => {
     target = state.path[0];
   }
   if (!target) {
+    // Steering a boat at the shore: the server looks for somewhere to land (HumanObject.Land).
+    if (world.afloat() && state.turnPoint && !world.runPointer) {
+      const shore = directionTo(state.user.Location, state.turnPoint);
+      if (shore >= 0 && world.wallAhead(shore)) {
+        state.turnPoint = null; state.path = [];
+        send("Walk", { Direction: shore });
+        state.nextMove = performance.now() + MOVE_INTERVAL;
+        return;
+      }
+    }
     const turn = state.turnPoint && blockedTurn(directionTo(state.user.Location, state.turnPoint),
       state.user.Direction, state.path);
     state.turnPoint = null;
@@ -1650,7 +1673,7 @@ setInterval(() => {
   const canRun = running && !(still && state.needsRunUp) &&
     now >= (state.runBlockedUntil || 0) && state.user.HP >= 10;
   let steps = movementLength(state.user.Location, state.path, canRun,
-    state.user.RidingMount || (state.user.Sprint && !state.user.Sneaking) ? 3 : 2);
+    stride());
   // Every cell of the step is checked, the way GameScene checks a run cell by cell. A closed
   // door is asked to open and the step stops short of it; the server refuses the move anyway
   // (Map.CheckDoorOpen), so without this the player stops with no explanation and no request.

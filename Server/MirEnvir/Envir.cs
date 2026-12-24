@@ -262,6 +262,9 @@ namespace Server.MirEnvir
         public List<HeroObject> Heroes = new List<HeroObject>();
 
         public LightSetting Lights;
+
+        private SeaRoutes seaRoutes;
+        public SeaRoutes SeaRoutes => seaRoutes ??= new SeaRoutes(Path.Combine(Settings.EnvirPath, "SeaRoutes.txt"), name => GetMapByNameAndInstance(name));
         public LinkedList<MapObject> Objects = new LinkedList<MapObject>();
         public Dictionary<int, NPCScript> Scripts = new Dictionary<int, NPCScript>();
         public Dictionary<string, Timer> Timers = new Dictionary<string, Timer>();

@@ -777,9 +777,12 @@ namespace Server.MirObjects
             return false;
         }
 
+        /// <summary>Whether this arrival is by boat, the one way to come out on water.</summary>
+        protected virtual bool Boarding(Map map, Point location) => false;
+
         public virtual bool Teleport(Map temp, Point location, bool effects = true, byte effectnumber = 0)
         {
-            if (temp == null || !temp.ValidPoint(location)) return false;
+            if (temp == null || !temp.ValidPoint(location) && !Boarding(temp, location)) return false;
 
             CurrentMap.RemoveObject(this);
             if (effects) Broadcast(new S.ObjectTeleportOut {ObjectID = ObjectID, Type = effectnumber});

@@ -28,6 +28,10 @@ public sealed class GameAssets : IDisposable
     private readonly ConcurrentDictionary<string, LibraryData> manifests = new(StringComparer.OrdinalIgnoreCase);
     private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 128 * 1024 * 1024 });
 
+    private readonly Dictionary<string, string> mapArt;
+    /// <summary>The pack's own picture of a map, or null.</summary>
+    public string? MapArt(string name) => mapArt.GetValueOrDefault(name);
+
     public GameAssets(string root, string? mapRoot = null)
     {
         this.root = root;
@@ -49,6 +53,11 @@ public sealed class GameAssets : IDisposable
         overrides = libraries.Keys.ToDictionary(name => name,
             name => Path.Combine(hdRoot, name.Replace('/', Path.DirectorySeparatorChar)),
             StringComparer.OrdinalIgnoreCase);
+        // Beside its maps a pack can keep a picture of each, drawn by Tools/MapArt: the client's own
+        // (mmap.Lib) are of another edition's maps.
+        var artRoot = mapRoot is null ? null : Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(mapRoot))!, "MapArt");
+        mapArt = (Directory.Exists(artRoot) ? Directory.EnumerateFiles(artRoot, "*.webp") : [])
+            .ToDictionary(path => Path.GetFileNameWithoutExtension(path)!, path => path, StringComparer.OrdinalIgnoreCase);
         // A content pack ships its own maps, and the server is already running them: if the
         // client draws the ones that happen to sit beside its art instead, every coordinate
         // the server sends lands on different terrain. That failure is silent -- both are
