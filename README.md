@@ -77,6 +77,7 @@ Type `@LOGIN` in chat, then enter the GM password. It is `GMPassword` in `Packs/
 | `@GIVESKILL ThunderBolt 3` | Learn a skill by its English name, up to level 3 |
 | `@LIGHT Day` | Fix the time of day: `Day`, `Night`, `Dawn`, `Evening`, or `Normal` to follow the clock |
 | `@SUPERMAN` | Turn invincibility on or off |
+| `@WEATHER Rain Big` | Set the weather: `Rain` or `Snow` with `Small`, `Medium` or `Big`; `Fog`; `Clear`; `Auto` to let it change by itself |
 | `@GAMEMASTER` | Turn GM mode on or off; while it is on, monsters won't attack you first |
 
 Item and monster names must be typed in Chinese, as they appear in the game.
@@ -94,6 +95,7 @@ Settings are in `Packs/mir-176/Configs/Setup.ini`. Restart the server after chan
 | `InstantRun` | Run at once, without a walking step first | True |
 | `AutoPickupGold` | Pick up gold by walking over it | True |
 | `Sailing` | Boats: the boatman (船夫) in 盟重, 苍月岛 and 白日门 takes you to sea; `Envir/SeaRoutes.txt` holds the routes | True |
+| `Weather` | Rain, snow and fog that come and go outdoors; `Envir/Weather.txt` lists the maps and the odds | True |
 | `FixedLight` | Time of day to keep; `Normal` lets day and night change | Day |
 
 > The two multipliers are set high for quick solo play. Set both to 1 for the original pace.

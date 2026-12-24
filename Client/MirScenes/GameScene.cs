@@ -1466,6 +1466,10 @@ namespace Client.MirScenes
                 case (short)ServerPacketIds.TimeOfDay:
                     TimeOfDay((S.TimeOfDay)p);
                     break;
+                case (short)ServerPacketIds.MapWeather:
+                    MapControl.Weather = ((S.MapWeather)p).Weather;
+                    MapControl.UpdateWeather();
+                    break;
                 case (short)ServerPacketIds.ChangeAMode:
                     ChangeAMode((S.ChangeAMode)p);
                     break;

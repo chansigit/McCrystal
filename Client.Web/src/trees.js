@@ -1,6 +1,7 @@
 // The classic trees are single pictures sawn into 48-pixel strips, one strip to a map cell,
 // each drawn on its own. A map never says "tree", so the trees are found by their strips and
-// drawn whole: a new picture from Tools/TreeArt that sways, over a shadow that does not.
+// drawn whole: a new picture from Tools/TreeArt over a soft shadow. They stand still: warping
+// a picture looks like something under water, not like leaves in the wind.
 // The strips stay in the scene, marked, so the player can go back to them at any time.
 
 const LIBRARY = "Map/WemadeMir2/Objects";
@@ -58,25 +59,6 @@ export function plantTree({ kind, x, y }) {
   return {
     art: `${kind.name}-${1 + Math.floor(chance(x, y) * kind.variants)}`,
     x: x * 48 + kind.foot[0], y: y * 32 + kind.foot[1], size,
-    tint: (level << 16) | (level << 8) | blue, phase: chance(x, y, 4) * Math.PI * 2,
+    tint: (level << 16) | (level << 8) | blue,
   };
-}
-
-/// <summary>How far the wind pushes a point, in pixels. `height` is 0 at the foot and 1 at the top.</summary>
-export function sway(now, tree, height, side) {
-  const h = Math.max(0, Math.min(1, height)), t = now / 1000;
-  // Gusts cross the map from the west, so neighbours lean one after another.
-  const gust = 0.6 + 0.4 * Math.sin(t * 0.31 - tree.x / 900);
-  const lean = Math.sin(t * 1.15 - tree.x / 260 + tree.phase * 0.35) * 4.5 * gust * h * h;
-  const flutter = Math.min(1, h * 2.5) * gust;
-  return [lean + Math.sin(t * 2.7 + side * 7 + h * 5 + tree.phase) * 1.1 * flutter,
-    Math.sin(t * 2.2 + side * 9 - h * 4 + tree.phase) * 0.8 * flutter];
-}
-
-/// <summary>Whether a tree's crown hides somebody standing at a place.</summary>
-export function covers(tree, rect, point) {
-  if (point.y >= tree.y) return false;                   // in front of the trunk
-  // The picture's corners are empty: an ellipse is nearer to a crown than its box.
-  const rx = rect.width / 2, ry = rect.height / 2;
-  return ((point.x - rect.x - rx) / rx) ** 2 + ((point.y - rect.y - ry) / ry) ** 2 < 0.9;
 }

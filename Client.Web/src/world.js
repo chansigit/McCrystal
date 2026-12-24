@@ -1,4 +1,4 @@
-import { AlphaFilter, Application, Container, MeshPlane, Sprite, Text, Assets, Graphics, RenderTexture, Texture } from "pixi.js";
+import { AlphaFilter, Application, Container, Sprite, Text, Assets, Graphics, RenderTexture, Texture } from "pixi.js";
 import PF from "pathfinding";
 import { motionPosition, worldScale, canPath, walkingPath, singleDetourStep, directionTo } from "./movement.js";
 import { textureBytes, textureEvictions } from "./texture-budget.js";
@@ -17,8 +17,9 @@ import { spellObject, spellObjectFrame, spellObjectEffects, SPELL_OBJECT_SOUNDS 
 import { objectEffects } from "./object-effect.js";
 import { monsterOverlays } from "./monster-overlay.js";
 import { poisonTint, poisonDots } from "./poison.js";
-import { covers, findTrees, plantTree, sway, treeStrip } from "./trees.js";
+import { findTrees, plantTree, treeStrip } from "./trees.js";
 import { isShore, isWetTile, WaterFilter } from "./water.js";
+import { Air, GroundWeather, Sky, SnowOnThings, wetTint } from "./weather.js";
 import { waterCells, drawBoatBack, drawBoatFront, swell } from "./sailing.js";
 import { effectiveSetting, needsDarkness, darknessColour, lightsFor, LIGHT_STOPS,
   LIGHT_SETTING } from "./lighting.js";
@@ -110,6 +111,11 @@ export class World {
     this.ground.addChild(this.floor, this.shore);
     this.ground.filterArea = this.app.screen;
     this.waterFilter = new WaterFilter();
+    this.sky = new Sky();
+    this.groundWeather = new GroundWeather();
+    this.snowOnThings = new SnowOnThings();
+    this.air = new Air();
+    this.air.visible = false;
     // Tree shadows are faded together, not one by one, or a wood would be black where they meet.
     this.shade = new Container();
     this.shade.filters = [new AlphaFilter({ alpha: 0.5 })];
@@ -125,7 +131,7 @@ export class World {
     // Names, chat, damage and health sit above the night, or they darken with the ground.
     this.overlay = new Container();
     this.overlay.sortableChildren = true;
-    this.app.stage.addChild(this.ground, this.shade, this.objects, this.lightLayer, this.overlay);
+    this.app.stage.addChild(this.ground, this.shade, this.objects, this.air, this.lightLayer, this.overlay);
     this.app.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     this.app.canvas.addEventListener("pointermove", (e) => {
       this.hoverPointer = { clientX: e.clientX, clientY: e.clientY };
@@ -617,7 +623,7 @@ export class World {
       }
     })();
   }
-  drawTree({ key, tree, z }, user, now) {
+  drawTree({ key, tree, z }) {
     let shadow = this.nodes.get(`${key}:shadow`);
     if (!shadow) {
       shadow = new Sprite(this.treeTextures.get(`${tree.art}-shadow`));
@@ -627,32 +633,27 @@ export class World {
       this.nodes.set(`${key}:shadow`, shadow);
     }
     shadow.seen = this.tick;
-    let mesh = this.nodes.get(key);
-    if (!mesh) {
-      mesh = new MeshPlane({ texture: this.treeTextures.get(tree.art), verticesX: 5, verticesY: 8 });
-      mesh.position.set(tree.crown.x, tree.crown.y);
-      mesh.scale.set(tree.crown.width / mesh.texture.width);
-      mesh.tint = tree.tint;
-      mesh.zIndex = z;
-      const { geometry } = mesh, destroy = mesh.destroy.bind(mesh);
-      mesh.rest = geometry.getBuffer("aPosition").data.slice();
-      mesh.destroy = () => { destroy(); geometry.destroy(true); };
-      this.objects.addChild(mesh);
-      this.nodes.set(key, mesh);
+    let crown = this.nodes.get(key);
+    if (!crown) {
+      crown = new Sprite(this.treeTextures.get(tree.art));
+      crown.position.set(tree.crown.x, tree.crown.y);
+      crown.setSize(tree.crown.width, tree.crown.height);
+      crown.tint = tree.tint;
+      crown.zIndex = z;
+      this.objects.addChild(crown);
+      this.nodes.set(key, crown);
     }
+    crown.visible = true;
+    crown.seen = this.tick;
+  }
+  /// <summary>Draws a piece of scenery with snow on it instead of as it is.</summary>
+  snowOn(key) {
+    const sprite = this.nodes.get(key), name = `snow:${key}`;
+    if (!sprite?.texture) return;
+    const before = this.nodes.get(name), mesh = this.snowOnThings.twin(sprite, before);
+    if (!before) { this.objects.addChild(mesh); this.nodes.set(name, mesh); }
     mesh.seen = this.tick;
-    const buffer = mesh.geometry.getBuffer("aPosition"), scale = mesh.scale.x;
-    const foot = tree.y - tree.crown.y;
-    for (let i = 0; i < mesh.rest.length; i += 2) {
-      const [dx, dy] = sway(now, tree, 1 - mesh.rest[i + 1] * scale / foot, mesh.rest[i] / mesh.texture.width);
-      buffer.data[i] = mesh.rest[i] + dx / scale;
-      buffer.data[i + 1] = mesh.rest[i + 1] + dy / scale;
-    }
-    buffer.update();
-    // Whoever walks behind a tree can still be seen, and so can what is hitting them.
-    const at = user && motionPosition(user, now);
-    const clear = at && covers(tree, tree.crown, { x: at.X * 48 + 24, y: at.Y * 32 - 8 }) ? 0.38 : 1;
-    mesh.alpha += (clear - mesh.alpha) * 0.15;
+    sprite.visible = false;
   }
   animationDefinition(library, action) {
     const manifest = this.manifest(library);
@@ -862,9 +863,14 @@ export class World {
           );
         }
       }
+    const snowy = this.sky.cover > 0.005;
+    if (snowy) this.snowOnThings.move(this.sky.cover, this.floor.x, this.floor.y, scale);
     for (const object of this.scenery.query({ x: viewport.x - 96, y: viewport.y - 96,
       width: viewport.width + 192, height: viewport.height + 192 })) {
-      if (object.tree) { if (!this.classicScenery) this.drawTree(object, u, now); continue; }
+      if (object.tree) {
+        if (!this.classicScenery) { this.drawTree(object); if (snowy) this.snowOn(object.key); }
+        continue;
+      }
       if (object.classic && !this.classicScenery) continue;
       // An open door is the same cell with its front image shifted along by DoorOffset.
       const index = mapEffectFrame(object.index, object.animation, now) + this.doors.shift(object.door, now);
@@ -878,10 +884,22 @@ export class World {
       const layer = shore ? this.shore : this.objects;
       if (sprite && sprite.parent !== layer) layer.addChild(sprite); // the player changed the scenery's style
       if (sprite) sprite.blendMode = object.animation.blend ? "add" : "normal";
+      if (snowy && !shore && !object.animation.blend) this.snowOn(object.key);
     }
     const flowing = wet && !this.classicScenery;
     if (flowing) this.waterFilter.move(this.floor.x, this.floor.y, scale, now);
-    if (flowing !== !!this.ground.filters?.length) this.ground.filters = flowing ? [this.waterFilter] : [];
+    this.sky.step(now);
+    const { onGround, inAir } = this.sky;
+    if (onGround) this.groundWeather.move(this.sky, this.floor.x, this.floor.y, scale, now);
+    this.objects.tint = wetTint(this.sky.wet);
+    this.air.visible = inAir;
+    if (inAir) this.air.move(this.sky, this.app.screen, this.floor.x, this.floor.y, scale, now);
+    // Setting the filters anew every frame would build them anew.
+    const passes = (flowing ? 1 : 0) | (onGround ? 2 : 0);
+    if (passes !== this.passes) {
+      this.passes = passes;
+      this.ground.filters = [flowing && this.waterFilter, onGround && this.groundWeather].filter(Boolean);
+    }
     for (const e of [...this.entities.values(), u]) {
       if (
         !e.Location ||

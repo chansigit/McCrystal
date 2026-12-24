@@ -460,6 +460,7 @@ canvas {
   font-size: 17px;
 }
 #coordinates,
+#weather,
 #latency {
   font-size: 13px;
   color: #ced7c8;

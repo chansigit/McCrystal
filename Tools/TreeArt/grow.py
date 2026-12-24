@@ -26,7 +26,7 @@ SUN = (0.42, 0.20)               # how far a shadow falls right and away, per un
 SPECIES = {
     "maple": dict(height=10.2, spread=4.5, low=0.29, lobes=27, lobe=1.2, trunk=0.25, leaf=0.135,
                   leaves=90000, top=0.75, colours=[(0.165, 0.265, 0.018), (0.33, 0.41, 0.028), (0.065, 0.150, 0.014)],
-                  bark=(0.150, 0.088, 0.042)),
+                  bark=(0.158, 0.106, 0.050)),
 }
 
 
@@ -113,11 +113,107 @@ def thickness(spec, nodes, parents):
         children[parents[i]] += 1
     radius = area ** (1 / 2.3)
     radius *= spec["trunk"] / radius[0]
-    flare = 1 + 0.75 * np.exp(-nodes[:, 2] / 0.28)
-    return np.maximum(radius * flare, 0.007), children
+    return np.maximum(radius, 0.007), children
 
 
-def wood(nodes, parents, radius, children, material):
+def waves(rng, turns, climbs, count):
+    """Smooth noise around and along a trunk that meets itself behind: a sum of random waves, about -1 to 1."""
+    parts = [(rng.integers(-turns, turns + 1), rng.uniform(-climbs, climbs), rng.uniform(0, 2 * math.pi)) for _ in range(count)]
+    return lambda a, z: sum(np.cos(m * a + f * z + p) for m, f, p in parts) / math.sqrt(count)
+
+
+def trunk(rng, spec, nodes, parents, radius, material):
+    """The bole as geometry of its own: furrowed bark, roots running into the ground, moss. Returns how
+    high up the wood it goes, and where the roots reach the ground."""
+    heir = {}
+    for i in range(1, len(nodes)):
+        if parents[i] not in heir or radius[i] > radius[heir[parents[i]]]:
+            heir[parents[i]] = i
+    chain = [0]
+    while chain[-1] in heir and nodes[heir[chain[-1]]][2] < spec["height"] * 0.5:
+        step = nodes[heir[chain[-1]]] - nodes[chain[-1]]
+        if step[2] < 0.6 * np.linalg.norm(step) or radius[heir[chain[-1]]] < spec["trunk"] * 0.45:
+            break
+        chain.append(heir[chain[-1]])
+    rings, around = 420, 360
+    heights = nodes[chain][:, 2]
+    # Closer together near the ground, where the roots bend.
+    z = heights[-1] * np.linspace(0, 1, rings) ** 1.5
+    kernel = np.ones(31) / 31
+    smooth = lambda v: np.convolve(np.pad(v, 15, "edge"), kernel, "valid")
+    middle = np.stack([smooth(np.interp(z, heights, nodes[chain][:, k])) for k in (0, 1)], 1)
+    girth = smooth(np.interp(z, heights, radius[chain]))
+    a = np.linspace(0, 2 * math.pi, around, endpoint=False)
+    A, Z = np.meshgrid(a, z)
+    R = np.repeat(girth[:, None], around, 1) * (1 + 0.05 * waves(rng, 3, 1.5, 6)(A, Z))
+    # Roots: ridges that leave the bole at some height and run out along the ground.
+    count = rng.integers(6, 9)
+    at = np.arange(count) * 2 * math.pi / count + rng.normal(0, 0.22, count)
+    for angle in at:
+        long, wide = rng.uniform(0.7, 1.7) * spec["trunk"], rng.uniform(0.16, 0.27)
+        off = (A - angle - 0.25 * waves(rng, 0, 3, 3)(A, Z) * np.exp(-Z / 0.4) + math.pi) % (2 * math.pi) - math.pi
+        R += long * np.exp(-(off / wide) ** 2) * (0.72 * np.exp(-Z / 0.10) + 0.28 * np.exp(-Z / 0.42))
+    R += spec["trunk"] * 0.22 * np.exp(-Z / 0.30)
+    # Bark: long plates between furrows that wander, split and join, crossed by short cracks.
+    furrow = np.abs(np.sin(8 * A + 1.5 * waves(rng, 4, 4.5, 10)(A, Z)))
+    fine = np.abs(np.sin(19 * A + 2.0 * waves(rng, 7, 11, 12)(A, Z)))
+    cross = np.clip(waves(rng, 14, 34, 24)(A, Z) - 0.55, 0, 1)
+    plate = np.clip(furrow ** 0.55 * 0.72 + fine ** 0.6 * 0.28 - cross * 0.6 + 0.10 * waves(rng, 60, 60, 30)(A, Z), 0, 1)
+    R += (plate - 0.75) * 0.17 * np.repeat(girth[:, None], around, 1)
+    verts = np.stack([middle[:, :1] + R * np.cos(A), middle[:, 1:] + R * np.sin(A), Z], 2).reshape(-1, 3)
+    i, j = np.meshgrid(np.arange(rings - 1), np.arange(around), indexing="ij")
+    k = (j + 1) % around
+    faces = np.stack([i * around + j, i * around + k, (i + 1) * around + k, (i + 1) * around + j], 2).reshape(-1)
+    grain = 1 + 0.30 * waves(rng, 50, 45, 30)(A, Z)
+    dark, pale = np.array(spec["bark"]) * 0.20, np.array(spec["bark"]) * 2.3
+    colour = dark + (pale - dark) * (np.clip((plate - 0.30) / 0.65, 0, 1) ** 1.4 * np.clip(grain, 0.5, 1.5))[..., None]
+    moss = np.clip(0.9 * waves(rng, 3, 5, 8)(A, Z) + 1.3 * np.exp(-Z / 0.5) - 0.55 - 0.7 * np.cos(A - 0.4), 0, 1) * np.exp(-Z / 1.1)
+    colour = colour * (1 - 0.75 * moss[..., None]) + np.array((0.085, 0.125, 0.018)) * (0.35 + 0.75 * plate[..., None]) * 0.75 * moss[..., None]
+    colour *= (0.62 + 0.38 * np.clip(Z / 0.10, 0, 1))[..., None]        # earth on the lowest inch
+    surface("trunk", verts, faces, 4, np.c_[colour.reshape(-1, 3), np.ones(len(verts))], material, True)
+    foot = np.c_[middle[0, 0] + R[0] * np.cos(a), middle[0, 1] + R[0] * np.sin(a)]
+    return set(chain), foot
+
+
+def surface(name, verts, faces, corners, colour, material, smooth=False):
+    """A mesh of polygons with the same number of corners, coloured by its vertices."""
+    mesh = bpy.data.meshes.new(name)
+    mesh.vertices.add(len(verts))
+    mesh.vertices.foreach_set("co", verts.ravel())
+    mesh.loops.add(len(faces))
+    mesh.loops.foreach_set("vertex_index", faces.astype(np.int32))
+    mesh.polygons.add(len(faces) // corners)
+    mesh.polygons.foreach_set("loop_start", np.arange(len(faces) // corners) * corners)
+    mesh.update(calc_edges=True)
+    if smooth:
+        mesh.polygons.foreach_set("use_smooth", np.ones(len(faces) // corners, bool))
+    mesh.color_attributes.new("tint", "FLOAT_COLOR", "POINT").data.foreach_set("color", colour.ravel())
+    mesh.materials.append(material)
+    thing = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(thing)
+    return thing
+
+
+def grass(rng, foot, material):
+    """Tufts between the roots, so the trunk stands in the ground and not on it."""
+    n = 420
+    at = foot[rng.integers(0, len(foot), n)]
+    centre = foot.mean(0)
+    # In bunches, and a little outside the wood.
+    bunch = at[rng.integers(0, 26, n)]
+    at = centre + (bunch - centre) * rng.uniform(0.98, 1.16, n)[:, None] + rng.normal(0, 0.035, (n, 2))
+    angle, tall = rng.uniform(0, 2 * math.pi, n), rng.uniform(0.07, 0.19, n)
+    lean = np.c_[np.cos(angle), np.sin(angle)] * (tall * rng.uniform(0.2, 0.8, n))[:, None]
+    side = np.c_[-np.sin(angle), np.cos(angle)] * 0.011
+    flat = lambda xy, z: np.c_[xy, z]
+    verts = np.stack([flat(at - side, np.zeros(n)), flat(at + side, np.zeros(n)), flat(at + lean * 0.4 + side * 0.7, tall * 0.6),
+                      flat(at + lean, tall), flat(at + lean * 0.4 - side * 0.7, tall * 0.6)], 1).reshape(-1, 3)
+    faces = (np.arange(n)[:, None] * 5 + np.arange(5)).reshape(-1)
+    colour = np.array((0.105, 0.150, 0.016)) * rng.uniform(0.6, 1.5, n)[:, None]
+    return surface("grass", verts, faces, 5, np.repeat(np.c_[colour, np.ones(n)], 5, 0), material)
+
+
+def wood(nodes, parents, radius, bole, material):
     curve = bpy.data.curves.new("wood", "CURVE")
     curve.dimensions, curve.bevel_depth, curve.bevel_resolution = "3D", 1.0, 3
     heir = {}
@@ -125,6 +221,8 @@ def wood(nodes, parents, radius, children, material):
         p = parents[i]
         if p not in heir or radius[i] > radius[heir[p]]:
             heir[p] = i
+    radius = radius.copy()
+    radius[list(bole)] *= 0.86                     # inside the trunk, which has its own surface
     for i in range(1, len(nodes)):
         if i != heir[parents[i]] or parents[i] == 0:
             chain = [parents[i], i]
@@ -164,24 +262,11 @@ def leaves(rng, spec, nodes, radius, centres, radii, material):
     verts = np.stack([at + (along * a + side * b + normal * c) * size for a, b, c in shape], 1).reshape(-1, 3)
     base = np.arange(n)[:, None] * 6
     faces = np.concatenate([base + (0, 1, 2, 3), base + (0, 3, 4, 5)], 1).reshape(-1)
-    mesh = bpy.data.meshes.new("leaves")
-    mesh.vertices.add(len(verts))
-    mesh.vertices.foreach_set("co", verts.ravel())
-    mesh.loops.add(len(faces))
-    mesh.loops.foreach_set("vertex_index", faces.astype(np.int32))
-    mesh.polygons.add(n * 2)
-    mesh.polygons.foreach_set("loop_start", np.arange(n * 2) * 4)
-    mesh.update(calc_edges=True)
     main, light, dark = (np.array(c) for c in spec["colours"])
     mix = np.clip(rng.normal(0.22, 0.28, n) + 0.25 * (depth - 0.7) + rng.normal(0, 0.13, len(centres))[nearest], 0, 1)[:, None]
     colour = np.where(mix > 0.5, main + (light - main) * (mix * 2 - 1), dark + (main - dark) * mix * 2)
     colour = colour * rng.uniform(0.8, 1.2, n)[:, None]
-    attribute = mesh.color_attributes.new("tint", "FLOAT_COLOR", "POINT")
-    attribute.data.foreach_set("color", np.repeat(np.c_[colour, np.ones(n)], 6, 0).ravel())
-    mesh.materials.append(material)
-    thing = bpy.data.objects.new("leaves", mesh)
-    bpy.context.collection.objects.link(thing)
-    return thing
+    return surface("leaves", verts, faces, 4, np.repeat(np.c_[colour, np.ones(n)], 6, 0), material)
 
 
 def materials(spec):
@@ -209,7 +294,7 @@ def materials(spec):
     scale.inputs["Scale"].default_value = (16, 16, 3)
     noise.inputs["Detail"].default_value = 6
     ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = 0.32, 0.7
-    ramp.color_ramp.elements[0].color = (*(c * 0.4 for c in spec["bark"]), 1)
+    ramp.color_ramp.elements[0].color = (*(c * 0.25 for c in spec["bark"]), 1)
     ramp.color_ramp.elements[1].color = (*(c * 2.2 for c in spec["bark"]), 1)
     bump.inputs["Strength"].default_value = 0.8
     bump.inputs["Distance"].default_value = 0.05
@@ -220,7 +305,15 @@ def materials(spec):
     t.links.new(noise.outputs[0], bump.inputs["Height"])
     t.links.new(bump.outputs[0], shader.inputs["Normal"])
     shader.inputs["Roughness"].default_value = 0.95
-    return leaf, bark
+
+    bole = bpy.data.materials.new("bole")
+    bole.use_nodes = True
+    t = bole.node_tree
+    tint = t.nodes.new("ShaderNodeVertexColor")
+    tint.layer_name = "tint"
+    t.links.new(tint.outputs[0], t.nodes["Principled BSDF"].inputs["Base Color"])
+    t.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.92
+    return leaf, bark, bole
 
 
 def stage(spec, samples):
@@ -275,8 +368,11 @@ def build(name, seed, out, samples):
     centres, radii = crown(rng, spec)
     nodes, parents = colonize(rng, spec, centres, radii)
     radius, children = thickness(spec, nodes, parents)
-    leaf, bark = materials(spec)
-    things = [wood(nodes, parents, radius, children, bark), leaves(rng, spec, nodes, radius, centres, radii, leaf)]
+    leaf, bark, bole = materials(spec)
+    inside, foot = trunk(np.random.default_rng(seed + 100), spec, nodes, parents, radius, bole)
+    grass(np.random.default_rng(seed + 200), foot, leaf)
+    wood(nodes, parents, radius, inside, bark)
+    leaves(rng, spec, nodes, radius, centres, radii, leaf)
     place = stage(spec, samples)
     scene = bpy.context.scene
     scene.render.filepath = str(out / f"{name}-{seed}.png")
@@ -284,8 +380,9 @@ def build(name, seed, out, samples):
 
     bpy.ops.mesh.primitive_plane_add(size=80)
     bpy.context.object.is_shadow_catcher = True
-    for thing in things:
-        thing.visible_camera = False
+    for thing in scene.objects:
+        if thing != bpy.context.object:
+            thing.visible_camera = False
     scene.world.node_tree.nodes["Background"].inputs[1].default_value = 0  # the sun's shadow alone
     scene.render.filepath = str(out / f"{name}-{seed}-shadow.png")
     scene.cycles.samples = max(16, samples // 3)

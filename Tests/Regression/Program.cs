@@ -46,7 +46,8 @@ var tests = new (string Name, Action Run)[]
     ("Trade gold accepts the exact maximum", TradeGoldMaximum),
     ("Teleport lands on the farthest free cell before a wall", TeleportLanding),
     ("Superman takes no poison", SupermanPoison),
-    ("A pond is not the sea", SeaReaches)
+    ("A pond is not the sea", SeaReaches),
+    ("Weather sets in lightly, and is told once", WeatherChanges)
 };
 
 int failed = 0;
@@ -467,6 +468,37 @@ static void SupermanPoison()
     foreach (PoisonType type in Enum.GetValues<PoisonType>())
         player.ApplyPoison(new Poison { PType = type, Duration = 10, Value = 5, TickSpeed = 1000 });
     Check(player.PoisonList.Count == 0 && player.Packets.Count == 0);
+}
+
+static void WeatherChanges()
+{
+    string file = Path.GetTempFileName();
+    File.WriteAllText(file, "; maps rain snow fog\n0,1 5 0 0\n4 0 1 1\n");
+    var climate = new Server.MirEnvir.Climate(file, new Random(7), 0);
+    File.Delete(file);
+    var seen = new List<WeatherSetting>();
+    int told = 0;
+    for (long time = 0; time < 24 * 3600_000L; time += 5000)
+    {
+        climate.Process(time, over => { if (over("0")) { told++; Check(over("1") && !over("D001")); } });
+        if (seen.Count == 0 || seen[^1] != climate.Over("0")) seen.Add(climate.Over("0"));
+        Check(climate.Over("0") == climate.Over("1") && climate.Over("D001") == WeatherSetting.None);
+        Check((climate.Over("4") & WeatherSetting.Rain) == 0);
+    }
+    Check(told == seen.Count - 1);                                                      // told of each change, once
+    Check(seen[0] == WeatherSetting.None && seen.All(w => w == WeatherSetting.None || (w & ~(WeatherSetting.Light | WeatherSetting.Heavy)) == WeatherSetting.Rain));
+    for (int i = 1; i < seen.Count; i++)                                                // it never pours out of a clear sky
+        Check(seen[i] != (WeatherSetting.Rain | WeatherSetting.Heavy) || seen[i - 1] == WeatherSetting.Rain);
+    Check(seen.Contains(WeatherSetting.Rain | WeatherSetting.Heavy) && seen.Count(w => w == WeatherSetting.None) > 20);
+
+    Check(Server.MirEnvir.Climate.TryParse(new[] { "snow", "big" }, out var asked) && asked == (WeatherSetting.Snow | WeatherSetting.Heavy));
+    Check(Server.MirEnvir.Climate.TryParse(new[] { "Rain" }, out asked) && asked == WeatherSetting.Rain);
+    Check(Server.MirEnvir.Climate.TryParse(new[] { "auto" }, out asked) && asked == null);
+    Check(!Server.MirEnvir.Climate.TryParse(new[] { "hail" }, out _) && !Server.MirEnvir.Climate.TryParse(Array.Empty<string>(), out _));
+    climate.Hold(WeatherSetting.Fog);
+    told = 0;
+    climate.Process(24 * 3600_000L, over => { if (over("0") && over("4")) told++; });
+    Check(told == 1 && climate.Over("0") == WeatherSetting.Fog && climate.Over("D001") == WeatherSetting.None);
 }
 
 static void SeaReaches()

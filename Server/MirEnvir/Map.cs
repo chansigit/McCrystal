@@ -689,6 +689,9 @@ namespace Server.MirEnvir
             return Cells[x, y];
         }
 
+        /// <summary>What the sky over this map is doing now.</summary>
+        public WeatherSetting Weather => Info.WeatherParticles | (Envir.Climate?.Over(Info.FileName) ?? WeatherSetting.None);
+
         /// <summary>The two seas of the classic Tiles library; the web client knows the same (sailing.js).</summary>
         private static bool IsWaterTile(int tile) => tile is >= 1801 and <= 1805 or >= 3001 and <= 3005;
 

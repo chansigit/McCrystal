@@ -1521,7 +1521,7 @@ namespace Server.MirObjects
                 MapIndex = CurrentMap.Info.Index,
                 FileName = CurrentMap.Info.FileName,
                 Title = CurrentMap.Info.Title,
-                Weather = CurrentMap.Info.WeatherParticles,
+                Weather = CurrentMap.Weather,
                 MiniMap = CurrentMap.Info.MiniMap,
                 BigMap = CurrentMap.Info.BigMap,
                 Lights = CurrentMap.Info.Light,
@@ -1810,7 +1810,7 @@ namespace Server.MirObjects
                 MiniMap = CurrentMap.Info.MiniMap,
                 Lights = CurrentMap.Info.Light,
                 BigMap = CurrentMap.Info.BigMap,
-                WeatherParticles = CurrentMap.Info.WeatherParticles,
+                WeatherParticles = CurrentMap.Weather,
                 Lightning = CurrentMap.Info.Lightning,
                 Fire = CurrentMap.Info.Fire,
                 MapDarkLight = CurrentMap.Info.MapDarkLight,
@@ -2775,6 +2775,24 @@ namespace Server.MirObjects
 
                         Settings.FixedLight = setting; // Envir.AdjustLights tells everyone on its next pass
                         ReceiveChat($"Light: {setting}", ChatType.System);
+                        break;
+
+                    case "WEATHER": // over every map that has weather, until Auto lets it change by itself again
+                        if (!IsGM && !Settings.TestServer) return;
+
+                        if (Envir.Climate == null)
+                        {
+                            ReceiveChat("Weather is off: set Weather=True in Setup.ini", ChatType.System);
+                            return;
+                        }
+                        if (!Climate.TryParse(parts.Skip(1), out WeatherSetting? weather))
+                        {
+                            ReceiveChat("@WEATHER Rain | Snow [Small | Medium | Big], Fog, Clear or Auto", ChatType.System);
+                            return;
+                        }
+                        Envir.Climate.Hold(weather);
+                        ReceiveChat($"Weather: {(weather == null ? "Auto" : string.Join(' ', parts.Skip(1)))}" +
+                            (Envir.Climate.Has(CurrentMap.Info.FileName) ? "" : " (none on this map)"), ChatType.System);
                         break;
 
                     case "ROLL":
@@ -4705,7 +4723,7 @@ namespace Server.MirObjects
                 MapIndex = CurrentMap.Info.Index,
                 FileName = CurrentMap.Info.FileName,
                 Title = CurrentMap.Info.Title,
-                Weather = CurrentMap.Info.WeatherParticles,
+                Weather = CurrentMap.Weather,
                 MiniMap = CurrentMap.Info.MiniMap,
                 BigMap = CurrentMap.Info.BigMap,
                 Lights = CurrentMap.Info.Light,

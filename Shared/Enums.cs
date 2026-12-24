@@ -23,6 +23,9 @@ public enum WeatherSetting : ushort
     Leaves = 128,
     FireyLeaves = 256,
     PurpleLeaves = 512,
+    // How hard it rains or snows; neither is in between.
+    Light = 1024,
+    Heavy = 2048,
 }
 public enum PanelType : byte
 {
@@ -1712,6 +1715,7 @@ public enum ServerPacketIds : short
     GuildTerritoryPage,
     StorageUnlockResult,
     StoragePasswordResult,
+    MapWeather,
 }
 
 public enum ClientPacketIds : short
