@@ -140,13 +140,21 @@ public static class ItemStage
     /// <summary>
     /// What a scroll or an oil does, by name. Both engines number these in Shape and the numbers
     /// differ (PlayerObject.UseItem): copied, 祝福油 repaired the weapon and 回城卷 was the oil
-    /// that blesses or curses it. The six 神水 have no counterpart and are left alone.
+    /// that blesses or curses it. The six 神水 are not scrolls here at all (IsTonic).
     /// </summary>
     private static readonly Dictionary<string, short> ScrollEffects = new()
     {
         ["地牢逃脱卷"] = 0, ["回城卷"] = 1, ["随机传送卷"] = 2, ["祝福油"] = 3,
         ["修复油"] = 4, ["战神油"] = 5, ["行会回城卷"] = 11, ["彩票"] = 12,
     };
+
+    /// <summary>
+    /// The six 神水 that raise a stat for a while: Stdmode 3, Shape 12, which here is the lottery
+    /// ticket. M2 reads their fields its own way: Dc, Mc and Sc are what they add to the most a
+    /// blow does, Ac2 to the speed, Ac and Mac to the most HP and MP, and Mac2 is the seconds it
+    /// lasts. Crystal's is a Potion of Shape 3, with Durability for the minutes.
+    /// </summary>
+    private static bool IsTonic(Item item) => item.StdMode == 3 && item.Shape == 12;
 
     public static Result Convert(List<Item> source, List<Magic> magics)
     {
@@ -203,10 +211,30 @@ public static class ItemStage
             // 1.76's charm is Shape 5; HumanObject.GetAmulet burns Shape 0. The powders, 1 and 2, agree.
             if (rule.Type == ItemType.Amulet && item.Shape == 5) info.Shape = 0;
 
+            if (IsTonic(item))
+            {
+                info.Type = ItemType.Potion;
+                info.Shape = 3;
+                info.Durability = (ushort)(item.Mac2 / 60);
+                foreach (var (stat, value) in new[]
+                {
+                    (Stat.MaxDC, item.Dc), (Stat.MaxMC, item.Mc), (Stat.MaxSC, item.Sc),
+                    (Stat.AttackSpeed, item.Ac2), (Stat.HP, item.Ac), (Stat.MP, item.Mac),
+                })
+                    if (value > 0) info.Stats[stat] = value;
+                if (item.Mac2 % 60 != 0 || info.Durability == 0 || info.Stats.Values.Count != 1)
+                {
+                    notes.Add($"ERROR  {item.Name}: a 神水 of {item.Mac2} seconds and {info.Stats.Values.Count} stats");
+                    errors++;
+                }
+                items.Add(info);
+                continue;
+            }
+
             if (rule.Type == ItemType.Scroll)
             {
                 if (ScrollEffects.TryGetValue(item.Name, out var effect)) info.Shape = effect;
-                else if (!item.Name.EndsWith("神水"))
+                else
                 {
                     notes.Add($"ERROR  {item.Name}: a scroll with no known effect");
                     errors++;

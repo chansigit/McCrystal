@@ -96,13 +96,11 @@ real server on 2026-12-22), but the 1.76 NPCs that should lead into them still d
 - Crystal's rules are not the ones the dialogue describes: a 10-level gap and the same class
   instead of 18/28, no automatic graduation at 28, no 声望, and no 求婚戒指 needed.
 
-### 神水 is a lottery ticket
+### 神水 (done)
 
-攻击神水, 魔力神水, 极速神水 and their siblings are `StdMode 3 / Shape 12` in 1.76. The import
-copies both numbers, and Crystal's scroll 12 is `LotteryTicket`, so drinking one does not give
-the buff. Crystal's own equivalent is a Potion with Shape 3. Found by reading the code, not by
-drinking one. Changing it changes what characters can do, so the simulation baselines would
-need running again.
+The six 神水 were imported as lottery tickets: `StdMode 3 / Shape 12` is Crystal's scroll 12.
+They are now Potions of Shape 3 with 1.76's own numbers (`IsTonic` in ItemStage). Characters can
+now raise their stats with them, so simulation baselines from before need running again.
 
 ### 沙巴克 (deprioritised by the user, not cancelled)
 

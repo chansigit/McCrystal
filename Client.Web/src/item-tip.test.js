@@ -11,3 +11,7 @@ test("an item's lines show totals, and what was added to this one", () => {
   assert.match(lines[6], /35/);
 });
 test("a missing item has nothing to say", () => assert.deepEqual(itemLines(null, null), []));
+test("a potion that raises a stat for a while says how long, not how worn it is", () => {
+  const info = { Name: "攻击神水", Type: 13, Shape: 3, Durability: 3, Stats: { MaxDC: 5 } };
+  assert.deepEqual(itemLines({ CurrentDura: 3, MaxDura: 3, Count: 1 }, info), ["攻击 0-5", "持续 3 分钟"]);
+});

@@ -613,8 +613,8 @@ export class World {
         const art = await (await fetch("trees/trees.json")).json();
         this.treeTextures = new Map();
         await Promise.all(Object.keys(art).flatMap((name) => [name, `${name}-shadow`]).map(async (name) => {
-          // Shown at half size or less much of the time, which needs mipmaps not to shimmer.
-          this.treeTextures.set(name, await Assets.load({ src: `trees/${name}.webp`, data: { autoGenerateMipmaps: true } }));
+          // Mipmaps keep a small tree from shimmering. Blending two of them would soften a large one.
+          this.treeTextures.set(name, await Assets.load({ src: `trees/${name}.webp`, data: { autoGenerateMipmaps: true, mipmapFilter: "nearest" } }));
         }));
         this.treeArt = art;
       } catch (error) {

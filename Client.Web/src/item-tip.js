@@ -7,6 +7,7 @@ const SINGLES = { Luck: "幸运", Accuracy: "准确", Agility: "敏捷", AttackS
   HealthRecovery: "生命恢复", SpellRecovery: "魔法恢复", PoisonRecovery: "中毒恢复", CriticalRate: "暴击率", CriticalDamage: "暴击伤害",
   BagWeight: "背包负重", HandWeight: "腕力", WearWeight: "穿戴负重" };
 const CLASSES = ["战士", "法师", "道士", "刺客", "弓箭手"];
+const POTION = 13;
 const signed = (value) => (value > 0 ? `+${value}` : String(value));
 
 /// <summary>What an item gives: its own stats with whatever was added to this one.</summary>
@@ -24,7 +25,9 @@ export function itemLines(item, info) {
     if (!total(stat)) continue;
     lines.push(`${label} ${signed(total(stat))}${added(stat) && info.Stats?.[stat] ? `（附加 ${signed(added(stat))}）` : ""}`);
   }
-  if (item.MaxDura > 1) lines.push(`持久 ${(item.CurrentDura / 1000).toFixed(1)}/${(item.MaxDura / 1000).toFixed(1)}`);
+  // A potion that raises a stat for a while keeps the minutes where others keep their wear.
+  if (info.Type === POTION && info.Shape >= 3) lines.push(`持续 ${info.Durability} 分钟`);
+  else if (item.MaxDura > 1) lines.push(`持久 ${(item.CurrentDura / 1000).toFixed(1)}/${(item.MaxDura / 1000).toFixed(1)}`);
   if (item.Count > 1) lines.push(`数量 ${item.Count}`);
   if (info.Weight) lines.push(`重量 ${info.Weight}`);
   const classes = CLASSES.filter((_, i) => info.RequiredClass & (1 << i));

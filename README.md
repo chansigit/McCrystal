@@ -121,7 +121,6 @@ Drop tables are in `Packs/mir-176/Envir/Drops`, one text file per monster.
 ## Not done yet
 
 - Sabuk sieges and guild alliances don't work in the web client.
-- Potions that raise a stat for a while, such as 攻击神水 and 魔力神水, have no effect.
 - The 命运之刃 (Blade of Destiny) quest is not connected.
 
 Other known issues are in [docs/mir-176-open-items.md](docs/mir-176-open-items.md).
