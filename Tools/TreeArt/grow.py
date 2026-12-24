@@ -18,7 +18,7 @@ from pathlib import Path
 import bpy
 import numpy as np
 
-PIXELS = 96                      # per cell, twice the game's 48
+PIXELS = 144  # a cell across: three to one of the game's, as a Retina screen shows up to 2.6 of them
 PITCH = math.asin(32 / 48)
 SUN = (0.42, 0.20)               # how far a shadow falls right and away, per unit of height
 
@@ -325,7 +325,9 @@ def stage(spec, samples):
     for device in prefs.devices:
         device.use = device.type == "METAL"
     scene.cycles.device = "GPU"
-    scene.cycles.samples, scene.cycles.use_denoising = samples, True
+    # Denoising takes the edges off the leaves; enough samples do without it.
+    scene.cycles.samples, scene.cycles.use_denoising = samples, False
+    scene.cycles.filter_width = 1.1
     scene.cycles.max_bounces = 6
     scene.render.film_transparent = True
     scene.view_settings.view_transform = "Standard"
@@ -385,7 +387,7 @@ def build(name, seed, out, samples):
             thing.visible_camera = False
     scene.world.node_tree.nodes["Background"].inputs[1].default_value = 0  # the sun's shadow alone
     scene.render.filepath = str(out / f"{name}-{seed}-shadow.png")
-    scene.cycles.samples = max(16, samples // 3)
+    scene.cycles.samples, scene.cycles.use_denoising = max(16, samples // 3), True
     bpy.ops.render.render(write_still=True)
     print("TREE", name, seed, "lobes", len(centres), "nodes", len(nodes), json.dumps(place))
     return place
@@ -396,7 +398,7 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--only")
     parser.add_argument("--seeds", default="1,2,3")
-    parser.add_argument("--samples", type=int, default=96)
+    parser.add_argument("--samples", type=int, default=160)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
