@@ -1,6 +1,8 @@
 const $ = (id) => document.getElementById(id);
 export function radarRect(image, map, location) {
-  const width = Math.min(120, image.width), height = Math.min(108, image.height);
+  // The native radar shows 120 x 108 pixels of a picture with 1.5 x 1 to a cell; other pictures
+  // are finer, so it is the 80 x 108 cells that count.
+  const width = Math.min(image.width, 80 * image.width / map.width), height = Math.min(image.height, 108 * image.height / map.height);
   return { x: Math.max(0, Math.min(image.width - width, location.X * image.width / map.width - width / 2)),
     y: Math.max(0, Math.min(image.height - height, location.Y * image.height / map.height - height / 2)), width, height };
 }
@@ -59,7 +61,7 @@ function surface(canvas) {
 }
 export class Minimap {
   constructor(canvas) {
-    this.canvas = canvas; this.lastDraw = 0; this.images = new Map(); this.records = new Map();
+    this.canvas = canvas; this.lastDraw = 0; this.images = new Map(); this.names = new Map(); this.records = new Map();
     this.panel = $("map-panel"); this.large = $("large-map");
     for (const each of [canvas, this.large]) { each.width *= SHARP; each.height *= SHARP; }
     this.alpha = 1; this.mode = "area";
@@ -82,12 +84,13 @@ export class Minimap {
   }
   reset(newConnection = false) {
     this.panel.hidden = true; this.info = null;
-    if (newConnection) { this.records.clear(); this.setup = null; $("map-world").disabled = true; }
+    if (newConnection) { this.records.clear(); this.names.clear(); this.setup = null; $("map-world").disabled = true; }
     this.selected = null; this.hovered = null; this.requested = null; clearTimeout(this.requestTimer);
   }
   setInfo(info) {
     this.info = info; this.selected = info.MapIndex; this.mode = "area";
-    this.image("MMap", info.MiniMap); this.image("MMap", info.BigMap);
+    this.names.set(info.MapIndex, info.FileName);
+    this.picture(info.MapIndex, info.MiniMap);
     $("radar-title").textContent = info.Title; this.updateTabs();
     if (!this.panel.hidden) this.select(info.MapIndex);
   }
@@ -103,7 +106,7 @@ export class Minimap {
     this.records.set(index, info);
     if (this.requested === index) { clearTimeout(this.requestTimer); this.requested = null; }
     if (this.selected === index) { $("map-error").textContent = ""; this.updateTabs(); }
-    this.image("MMap", info.BigMap);
+    this.picture(index, info.BigMap);
   }
   select(index) {
     if (index == null) return;
@@ -131,13 +134,20 @@ export class Minimap {
     $("large-map-title").textContent = this.mode === "world" ? "世界地图" : this.records.get(this.selected)?.Title || this.info?.Title || "地图";
     $("map-location").textContent = "";
   }
+  /// <summary>A map's picture: the pack's own if it has one, or else the client's.</summary>
+  picture(map, index) {
+    const name = this.names.get(map);
+    const own = name && this.load(`map:${name}`, `/assets/mapart?name=${encodeURIComponent(name)}`);
+    return own && !own.failed ? own : this.image("MMap", index);
+  }
   image(library, index) {
-    if (!(index > 0)) return null;
-    const key = `${library}:${index}`;
+    return index > 0 ? this.load(`${library}:${index}`, `/assets/frame?library=${library}&index=${index}`) : null;
+  }
+  load(key, url) {
     if (!this.images.has(key)) {
       const image = new Image(); image.failed = false;
       image.onerror = () => { image.failed = true; };
-      image.src = `/assets/frame?library=${library}&index=${index}`;
+      image.src = url;
       this.images.set(key, image);
     }
     return this.images.get(key);
@@ -170,7 +180,7 @@ export class Minimap {
   draw(map, user, entities, viewport, now) {
     if (!this.info || now - this.lastDraw < 100) return;
     this.lastDraw = now;
-    const image = this.image("MMap", this.info.MiniMap);
+    const image = this.picture(this.info.MapIndex, this.info.MiniMap);
     if (!this.canvas.hidden) {
       const dimensions = { width: image?.naturalWidth || 120, height: image?.naturalHeight || 108 };
       const source = radarRect(dimensions, map, user.Location);
@@ -198,9 +208,9 @@ export class Minimap {
     }
     const record = this.records.get(this.selected) || (this.selected === this.info.MapIndex
       ? { Width: map.width, Height: map.height, BigMap: this.info.BigMap } : null);
-    const imageLarge = this.image("MMap", record?.BigMap);
+    const imageLarge = record && this.picture(this.selected, record.BigMap);
     // A map with no picture still shows where its exits are, in its own proportions.
-    const blank = record && (!(record.BigMap > 0) || imageLarge?.failed);
+    const blank = record && (!imageLarge || imageLarge.failed);
     const dimensions = blank ? { width: record.Width, height: record.Height }
       : { width: imageLarge?.naturalWidth || 740, height: imageLarge?.naturalHeight || 500 };
     const fit = fitMap(dimensions, width, height);

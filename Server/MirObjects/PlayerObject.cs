@@ -338,7 +338,7 @@ namespace Server.MirObjects
         {
             if (Node == null) return;
 
-            if (CurrentMap != null && CurrentMap.ValidPoint(CurrentLocation))
+            if (CurrentMap != null && (CurrentMap.ValidPoint(CurrentLocation) || Afloat))
             {
                 CurrentMapIndex = CurrentMap.Info.Index;
 
@@ -1118,6 +1118,11 @@ namespace Server.MirObjects
                 info.Movements.Add(cmInfo);
             }
 
+            if (Settings.Sailing)
+                foreach (SeaRoutes.Route route in Envir.SeaRoutes.From(map))
+                    if (SeaRoutes.Mark(map, route.Side) is Point mark)
+                        info.Movements.Add(new ClientMovementInfo { Destination = route.To.Info.Index, Location = mark, Title = $"航线：{route.To.Info.Title}" });
+
             foreach (NPCObject npc in Envir.NPCs.Where(x => x.CurrentMap == map && x.Info.ShowOnBigMap).OrderBy(x => x.Info.BigMapIcon))
             {
                 ClientNPCInfo clientInfo = npc.Info.ClientInformation;
@@ -1155,7 +1160,7 @@ namespace Server.MirObjects
                 }
             }
 
-            if (temp == null || !temp.ValidPoint(CurrentLocation))
+            if (temp == null || !temp.ValidPoint(CurrentLocation) && !temp.IsWater(CurrentLocation))
             {
                 temp = Envir.GetMap(BindMapIndex);
 
@@ -2527,6 +2532,7 @@ namespace Server.MirObjects
                         if (!IsGM && !Settings.TestServer) return;
 
                         GMNeverDie = !GMNeverDie;
+                        if (GMNeverDie) PoisonList.Clear(); // and ApplyPoison takes no more
                         RaisePets();
 
                         hintstring = GMNeverDie ? GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.InvincibleMode) : GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.NormalMode);
@@ -4568,6 +4574,24 @@ namespace Server.MirObjects
                     DamageItem(item, lossDura, true);
                 }
             }
+        }
+        protected override void Sailed()
+        {
+            if (Envir.SeaRoutes.Crossing(CurrentMap, CurrentLocation) is not { } there) return;
+            if (Embark(there.Map, there.Location)) ReceiveChat($"驶入{there.Map.Info.Title}海域", ChatType.System);
+        }
+        /// <summary>A boatman's fare: the money goes only when the boat does.</summary>
+        public void Sail(Map map, Point location, uint fare)
+        {
+            if (!Settings.Sailing || !map.IsWater(location)) { ReceiveChat("今天不出海。", ChatType.System); return; }
+            if (Account.Gold < fare) { ReceiveChat($"船费要 {fare} 金币，你的钱不够。", ChatType.System); return; }
+            if (RidingMount || !Embark(map, location)) return;
+            if (fare > 0)
+            {
+                Account.Gold -= fare;
+                Enqueue(new S.LoseGold { Gold = fare });
+            }
+            ReceiveChat("上船了。左键慢行，右键全速；朝岸边左键就能上岸。", ChatType.System);
         }
         public override bool CheckMovement(Point location)
         {

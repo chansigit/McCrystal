@@ -1268,8 +1268,8 @@ body > :not(#game, #account-screen, script) { zoom: var(--ui); }
   #hud, #hud *, #inventory, #equipment, #skills-panel, .slot img, .skill-entry img, .shop-row img,
   .craft-need img, .inspect-slot img, .buff img { image-rendering: auto; }
 }
-#ui-size { font: inherit; font-size: 13px; height: 32px; color: #f1f4f3; background: #1c2c24; border: 1px solid #54776370; border-radius: 4px; }
-@media (max-width: 1100px) { #ui-size { display: none; } }
+#ui-size, #scenery-style { font: inherit; font-size: 13px; height: 32px; color: #f1f4f3; background: #1c2c24; border: 1px solid #54776370; border-radius: 4px; }
+@media (max-width: 1100px) { #ui-size, #scenery-style { display: none; } }
 .drag-handle { cursor: move; touch-action: none; user-select: none; }
 .drag-handle :is(button, select, input) { cursor: pointer; }
 #skills-panel h2, #inventory h2, #equipment h2 { font-size: 14px; }

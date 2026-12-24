@@ -44,7 +44,9 @@ var tests = new (string Name, Action Run)[]
     ("Trade deposits require a reciprocal partner", InvalidTradeDeposit),
     ("Trade gold rejects overflow without changing balances", TradeGoldOverflow),
     ("Trade gold accepts the exact maximum", TradeGoldMaximum),
-    ("Teleport lands on the farthest free cell before a wall", TeleportLanding)
+    ("Teleport lands on the farthest free cell before a wall", TeleportLanding),
+    ("Superman takes no poison", SupermanPoison),
+    ("A pond is not the sea", SeaReaches)
 };
 
 int failed = 0;
@@ -457,6 +459,21 @@ static void TradeGoldMaximum()
     Check(player.Account.Gold == 5 && player.TradeGoldAmount == uint.MaxValue);
     Check(player.Packets.Single() is S.LoseGold { Gold: 5 });
     Check(partner.Packets.Single() is S.TradeGold { Amount: uint.MaxValue });
+}
+
+static void SupermanPoison()
+{
+    var player = new TestPlayer { Info = new CharacterInfo(), GMNeverDie = true };
+    foreach (PoisonType type in Enum.GetValues<PoisonType>())
+        player.ApplyPoison(new Poison { PType = type, Duration = 10, Value = 5, TickSpeed = 1000 });
+    Check(player.PoisonList.Count == 0 && player.Packets.Count == 0);
+}
+
+static void SeaReaches()
+{
+    bool Pond(Point p) => p.X is >= 0 and < 5 && p.Y is >= 0 and < 5;
+    Check(Server.MirEnvir.SeaRoutes.Reaches(new Point(2, 2), 25, Pond));
+    Check(!Server.MirEnvir.SeaRoutes.Reaches(new Point(2, 2), 26, Pond));
 }
 
 static void TeleportLanding()

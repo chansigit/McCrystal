@@ -1,4 +1,4 @@
-import { Application, Container, Sprite, Text, Assets, Graphics, RenderTexture, Texture } from "pixi.js";
+import { AlphaFilter, Application, Container, MeshPlane, Sprite, Text, Assets, Graphics, RenderTexture, Texture } from "pixi.js";
 import PF from "pathfinding";
 import { motionPosition, worldScale, canPath, walkingPath, singleDetourStep, directionTo } from "./movement.js";
 import { textureBytes, textureEvictions } from "./texture-budget.js";
@@ -17,6 +17,9 @@ import { spellObject, spellObjectFrame, spellObjectEffects, SPELL_OBJECT_SOUNDS 
 import { objectEffects } from "./object-effect.js";
 import { monsterOverlays } from "./monster-overlay.js";
 import { poisonTint, poisonDots } from "./poison.js";
+import { covers, findTrees, plantTree, sway, treeStrip } from "./trees.js";
+import { isShore, isWetTile, WaterFilter } from "./water.js";
+import { waterCells, drawBoatBack, drawBoatFront, swell } from "./sailing.js";
 import { effectiveSetting, needsDarkness, darknessColour, lightsFor, LIGHT_STOPS,
   LIGHT_SETTING } from "./lighting.js";
 import { createMissile, createMonsterMissile } from "./missile.js";
@@ -100,6 +103,16 @@ export class World {
     this.floor = new Container();
     this.objects = new Container();
     this.objects.sortableChildren = true;
+    // The ground and the shore pieces that have water painted in go through one filter.
+    this.shore = new Container();
+    this.shore.sortableChildren = true;
+    this.ground = new Container();
+    this.ground.addChild(this.floor, this.shore);
+    this.ground.filterArea = this.app.screen;
+    this.waterFilter = new WaterFilter();
+    // Tree shadows are faded together, not one by one, or a wood would be black where they meet.
+    this.shade = new Container();
+    this.shade.filters = [new AlphaFilter({ alpha: 0.5 })];
     // Darkness is a multiply pass over the finished scene, so it renders into a texture
     // of its own first: the lights inside it are additive against the dark ground, not
     // against the screen.
@@ -112,7 +125,7 @@ export class World {
     // Names, chat, damage and health sit above the night, or they darken with the ground.
     this.overlay = new Container();
     this.overlay.sortableChildren = true;
-    this.app.stage.addChild(this.floor, this.objects, this.lightLayer, this.overlay);
+    this.app.stage.addChild(this.ground, this.shade, this.objects, this.lightLayer, this.overlay);
     this.app.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     this.app.canvas.addEventListener("pointermove", (e) => {
       this.hoverPointer = { clientX: e.clientX, clientY: e.clientY };
@@ -189,7 +202,7 @@ export class World {
   }
   async setMap(name) {
     this.map = null;
-    this.grid = null;
+    this.grid = this.landGrid = this.seaGrid = this.water = null;
     this.entities.clear();
     this.clearNodes();
     const token = Symbol();
@@ -212,6 +225,7 @@ export class World {
     this.scenery = new SceneIndex();
     // Before the scenery loop, which asks each cell whether it carries a door.
     this.doors.load(data.doors, data.width);
+    const strips = [];
     for (let y = 0; y < data.height; y++) for (let x = 0; x < data.width; x++) {
       const cell = data.cells[y * data.width + x];
       for (const layer of [1, 2]) {
@@ -228,9 +242,26 @@ export class World {
           bounds.x = Math.min(bounds.x, b.x); bounds.y = Math.min(bounds.y, b.y);
           bounds.width = right - bounds.x; bounds.height = bottom - bounds.y;
         }
-        this.scenery.add({ key: `${layer}:${x},${y}`, library, index, x, y, cell, layer, animation,
-          z: y * 32 + 31, bounds, door: layer === 2 ? this.doors.at(x, y) : null });
+        const object = { key: `${layer}:${x},${y}`, library, index, x, y, cell, layer, animation,
+          z: y * 32 + 31, bounds, shore: layer === 2 && isShore(library, index), door: layer === 2 ? this.doors.at(x, y) : null };
+        this.scenery.add(object);
+        if (layer === 2 && treeStrip(library, index)) strips.push(object);
       }
+    }
+    if (strips.length) await this.loadTrees();
+    if (this.mapToken !== token) return false;
+    for (const found of this.treeArt ? findTrees(strips) : []) {
+      const tree = plantTree(found), art = this.treeArt[tree.art];
+      if (!art) continue;
+      for (const strip of found.strips) strip.classic = true;
+      const place = ([x, y, width, height]) => ({ x: tree.x + x * tree.size, y: tree.y + y * tree.size,
+        width: width * tree.size, height: height * tree.size });
+      tree.crown = place(art.tree);
+      tree.shadow = place(art.shadow);
+      const left = Math.min(tree.crown.x, tree.shadow.x), top = Math.min(tree.crown.y, tree.shadow.y);
+      this.scenery.add({ key: `tree:${found.x},${found.y}`, tree, z: tree.y, bounds: { x: left, y: top,
+        width: Math.max(tree.crown.x + tree.crown.width, tree.shadow.x + tree.shadow.width) - left,
+        height: Math.max(tree.crown.y + tree.crown.height, tree.shadow.y + tree.shadow.height) - top } });
     }
     this.map = data;
     this.grid = new PF.Grid(data.width, data.height);
@@ -238,9 +269,26 @@ export class World {
       for (let x = 0; x < data.width; x++)
         if (data.cells[y * data.width + x][6])
           this.grid.setWalkableAt(x, y, false);
+    this.landGrid = this.grid;
+    this.water = waterCells(data);
+    if (this.water) {
+      this.seaGrid = new PF.Grid(data.width, data.height);
+      for (let i = 0; i < this.water.length; i++)
+        if (!this.water[i]) this.seaGrid.setWalkableAt(i % data.width, Math.floor(i / data.width), false);
+    }
     return true;
   }
+  /// <summary>Whether someone is on water, and so in a boat.</summary>
+  afloat(entity = this.user) {
+    const at = entity?.Location;
+    return !!at && !!this.water && at.X >= 0 && at.X < this.map.width && this.water[at.Y * this.map.width + at.X] === 1;
+  }
+  // A boat goes where walkers cannot, and the other way round.
+  chart() { this.grid = this.afloat() ? this.seaGrid : this.landGrid; }
   path(to) {
+    this.chart();
+    // Looking for a way to the shore would search the whole sea first.
+    if (this.afloat() && !(this.grid.isInside(to.X, to.Y) && this.grid.isWalkableAt(to.X, to.Y))) return [];
     if (
       !this.map ||
       !this.user ||
@@ -268,6 +316,7 @@ export class World {
   }
   straightPath(direction, distance) {
     if (!this.map || !this.user || direction < 0) return [];
+    this.chart();
     const [dx, dy] = directions[direction];
     const path = [];
     for (let step = 1; step <= distance; step++) {
@@ -282,15 +331,19 @@ export class World {
   // Rock, a building or the edge of the map; someone standing there is not a wall.
   wallAhead(direction) {
     if (!this.map || !this.user || !directions[direction]) return false;
+    this.chart();
     const [dx, dy] = directions[direction], X = this.user.Location.X + dx, Y = this.user.Location.Y + dy;
     return !this.grid.isInside(X, Y) || !this.grid.isWalkableAt(X, Y);
   }
   walkPath(point) {
     if (!this.user) return [];
+    // At the shore a boat lands rather than slides along it.
+    if (this.wallAhead(directionTo(this.user.Location, point)) && this.afloat()) return [];
     const direct = walkingPath(directionTo(this.user.Location, point), direction => this.straightPath(direction, 1));
     return singleDetourStep(direct, direct.length ? [] : this.path(point));
   }
   pathToMelee(target) {
+    this.chart();
     if (!this.map || !this.user || !canPath(this.grid, this.user.Location, target)) return [];
     const goals = directions.map(([dx, dy]) => ({ X: target.X + dx, Y: target.Y + dy }))
       .filter((point) => this.grid.isInside(point.X, point.Y) && this.grid.isWalkableAt(point.X, point.Y))
@@ -547,6 +600,60 @@ export class World {
     sprite.seen = this.tick;
     return sprite;
   }
+  /// <summary>The new trees' pictures. Without them the classic strips are drawn as ever.</summary>
+  loadTrees() {
+    return this.treeLoad ??= (async () => {
+      try {
+        const art = await (await fetch("trees/trees.json")).json();
+        this.treeTextures = new Map();
+        await Promise.all(Object.keys(art).flatMap((name) => [name, `${name}-shadow`]).map(async (name) => {
+          // Shown at half size or less much of the time, which needs mipmaps not to shimmer.
+          this.treeTextures.set(name, await Assets.load({ src: `trees/${name}.webp`, data: { autoGenerateMipmaps: true } }));
+        }));
+        this.treeArt = art;
+      } catch (error) {
+        console.warn("trees", error);
+        this.treeLoad = null;
+      }
+    })();
+  }
+  drawTree({ key, tree, z }, user, now) {
+    let shadow = this.nodes.get(`${key}:shadow`);
+    if (!shadow) {
+      shadow = new Sprite(this.treeTextures.get(`${tree.art}-shadow`));
+      shadow.position.set(tree.shadow.x, tree.shadow.y);
+      shadow.setSize(tree.shadow.width, tree.shadow.height);
+      this.shade.addChild(shadow);
+      this.nodes.set(`${key}:shadow`, shadow);
+    }
+    shadow.seen = this.tick;
+    let mesh = this.nodes.get(key);
+    if (!mesh) {
+      mesh = new MeshPlane({ texture: this.treeTextures.get(tree.art), verticesX: 5, verticesY: 8 });
+      mesh.position.set(tree.crown.x, tree.crown.y);
+      mesh.scale.set(tree.crown.width / mesh.texture.width);
+      mesh.tint = tree.tint;
+      mesh.zIndex = z;
+      const { geometry } = mesh, destroy = mesh.destroy.bind(mesh);
+      mesh.rest = geometry.getBuffer("aPosition").data.slice();
+      mesh.destroy = () => { destroy(); geometry.destroy(true); };
+      this.objects.addChild(mesh);
+      this.nodes.set(key, mesh);
+    }
+    mesh.seen = this.tick;
+    const buffer = mesh.geometry.getBuffer("aPosition"), scale = mesh.scale.x;
+    const foot = tree.y - tree.crown.y;
+    for (let i = 0; i < mesh.rest.length; i += 2) {
+      const [dx, dy] = sway(now, tree, 1 - mesh.rest[i + 1] * scale / foot, mesh.rest[i] / mesh.texture.width);
+      buffer.data[i] = mesh.rest[i] + dx / scale;
+      buffer.data[i + 1] = mesh.rest[i + 1] + dy / scale;
+    }
+    buffer.update();
+    // Whoever walks behind a tree can still be seen, and so can what is hitting them.
+    const at = user && motionPosition(user, now);
+    const clear = at && covers(tree, tree.crown, { x: at.X * 48 + 24, y: at.Y * 32 - 8 }) ? 0.38 : 1;
+    mesh.alpha += (clear - mesh.alpha) * 0.15;
+  }
   animationDefinition(library, action) {
     const manifest = this.manifest(library);
     if (!manifest) return null;
@@ -570,6 +677,20 @@ export class World {
   // Which action an actor is in right now, and when that action started. Native reads
   // this off ActionFeed and CurrentAction (MonsterObject.cs:471); the browser keeps
   // one timestamp per action instead of a queue.
+  // The far side goes under whoever is aboard and the near side over their legs.
+  drawBoat(entity, x, y, depth) {
+    const direction = entity.Direction || 0;
+    for (const [side, draw, lift] of [["back", drawBoatBack, -0.4], ["front", drawBoatFront, 0.4]]) {
+      const key = `entity:boat-${side}:${entity.ObjectID}`;
+      let g = this.nodes.get(key);
+      if (!g) { g = new Graphics(); this.objects.addChild(g); this.nodes.set(key, g); }
+      if (g.boatDirection !== direction) { g.clear(); draw(g, direction); g.boatDirection = direction; }
+      g.position.set(x, y);
+      g.zIndex = depth + lift;
+      g.visible = true;
+      g.seen = this.tick;
+    }
+  }
   resolveAction(entity, library, position, now) {
     if (entity.kind === "npc")
       return { action: npcIdleAction(entity, this.manifest(library)?.animations, now),
@@ -657,6 +778,11 @@ export class World {
       Math.round((this.app.screen.height / 2 - (uy * 32 + 16) * scale) * dpr) / dpr,
     );
     this.objects.position.copyFrom(this.floor.position);
+    this.shade.scale.set(scale);
+    this.shore.scale.set(scale);
+    this.shore.position.copyFrom(this.floor.position);
+    let wet = false;
+    this.shade.position.copyFrom(this.floor.position);
     this.overlay.scale.set(scale);
     this.overlay.position.copyFrom(this.floor.position);
     const rect = this.app.canvas.getBoundingClientRect();
@@ -696,7 +822,8 @@ export class World {
         const c = this.map.cells[y * this.map.width + x],
           px = x * 48,
           py = y * 32;
-        if (x % 2 === 0 && y % 2 === 0)
+        if (x % 2 === 0 && y % 2 === 0) {
+          wet ||= isWetTile(this.map.libraries[c[0]], c[1]);
           this.sprite(
             `b${x},${y}`,
             this.map.libraries[c[0]],
@@ -706,6 +833,7 @@ export class World {
             0,
             this.floor,
           );
+        }
         const tileIndex = tileAnimationFrame(c, now);
         if (tileIndex >= 0) {
           const library = this.map.libraries[190];
@@ -736,15 +864,24 @@ export class World {
       }
     for (const object of this.scenery.query({ x: viewport.x - 96, y: viewport.y - 96,
       width: viewport.width + 192, height: viewport.height + 192 })) {
+      if (object.tree) { if (!this.classicScenery) this.drawTree(object, u, now); continue; }
+      if (object.classic && !this.classicScenery) continue;
       // An open door is the same cell with its front image shifted along by DoorOffset.
       const index = mapEffectFrame(object.index, object.animation, now) + this.doors.shift(object.door, now);
       const frame = this.manifests.get(object.library)?.frames[index];
       if (!frame) continue;
       const position = mapPlacement(object.cell, object.layer, index, frame, object.x, object.y);
-      this.sprite(object.key, object.library, index, position.x, position.y, object.z, this.objects);
+      const shore = object.shore && !this.classicScenery;
+      wet ||= shore;
+      this.sprite(object.key, object.library, index, position.x, position.y, object.z, shore ? this.shore : this.objects);
       const sprite = this.nodes.get(object.key);
+      const layer = shore ? this.shore : this.objects;
+      if (sprite && sprite.parent !== layer) layer.addChild(sprite); // the player changed the scenery's style
       if (sprite) sprite.blendMode = object.animation.blend ? "add" : "normal";
     }
+    const flowing = wet && !this.classicScenery;
+    if (flowing) this.waterFilter.move(this.floor.x, this.floor.y, scale, now);
+    if (flowing !== !!this.ground.filters?.length) this.ground.filters = flowing ? [this.waterFilter] : [];
     for (const e of [...this.entities.values(), u]) {
       if (
         !e.Location ||
@@ -756,7 +893,8 @@ export class World {
       const position = motionPosition(e, now);
       const manual = manualDrawOffset(e);
       const px = position.X * 48, py = position.Y * 32;
-      const x = px + manual.x, y = py + manual.y;
+      const afloat = e.kind === "player" && this.afloat(e);
+      const x = px + manual.x, y = py + manual.y + (afloat ? swell(now, e.ObjectID) : 0);
       let depth = entityDepth(py, e);
       if (e.kind === "item") depth = itemDepth(depth, { x: x + 24, y: y + 16 }, corpses);
       const direction = e.Direction || 0;
@@ -789,7 +927,9 @@ export class World {
       } else {
         // One frame cursor for every actor: the action decides the frame table, and the
         // phase is measured from that action's own start rather than from a wall clock.
-        const resolved = this.resolveAction(e, library, position, now);
+        let resolved = this.resolveAction(e, library, position, now);
+        // The boat does the moving.
+        if (afloat && MOVING_ACTIONS.has(resolved.action)) resolved = { action: "Standing" };
         action = e.RidingMount ? (MOUNT_ACTIONS[resolved.action] || resolved.action) : resolved.action;
         if (transform) action = transformAction(action);
         const elapsed = advanceAction(e, resolved, now);
@@ -818,7 +958,8 @@ export class World {
           x, y, depth - 0.3, this.objects, true);
         if (mount) mount.tint = poisonTint(e.Poison);
       }
-      if (e.kind === "player" && !e.Dead) {
+      if (afloat) this.drawBoat(e, x + 24, y + 16, depth);
+      if (e.kind === "player" && !e.Dead && !afloat) {
         const key = `shadow:${e.ObjectID}`;
         let shadow = this.nodes.get(key);
         if (!shadow) {

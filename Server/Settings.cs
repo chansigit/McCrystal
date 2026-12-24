@@ -162,6 +162,8 @@ namespace Server
         /// <summary>Lets players run from a standstill instead of after a first walked step.</summary>
         public static bool InstantRun;
         public static bool AutoPickupGold;
+        /// <summary>Whether boats may put out on the water of the classic maps.</summary>
+        public static bool Sailing;
 
         /// <summary>The time of day kept all the time. Normal lets day and night follow the clock.</summary>
         public static LightSetting FixedLight = LightSetting.Normal;
@@ -503,6 +505,7 @@ namespace Server
             ExpRate = Reader.ReadSingle("Game", "ExpRate", ExpRate);
             InstantRun = Reader.ReadBoolean("Game", "InstantRun", InstantRun);
             AutoPickupGold = Reader.ReadBoolean("Game", "AutoPickupGold", AutoPickupGold);
+            Sailing = Reader.ReadBoolean("Game", "Sailing", Sailing);
             FixedLight = Enum.TryParse(Reader.ReadString("Game", "FixedLight", FixedLight.ToString()), true, out LightSetting light) && Enum.IsDefined(light) ? light : LightSetting.Normal;
             ItemTimeOut = Reader.ReadInt32("Game", "ItemTimeOut", ItemTimeOut);
             PlayerDiedItemTimeOut = Reader.ReadInt32("Game", "PlayerDiedItemTimeOut", PlayerDiedItemTimeOut);
@@ -808,6 +811,7 @@ namespace Server
             Reader.Write("Game", "ExpRate", ExpRate);
             Reader.Write("Game", "InstantRun", InstantRun);
             Reader.Write("Game", "AutoPickupGold", AutoPickupGold);
+            Reader.Write("Game", "Sailing", Sailing);
             Reader.Write("Game", "FixedLight", FixedLight.ToString());
             Reader.Write("Game", "ItemTimeOut", ItemTimeOut);
             Reader.Write("Game", "PlayerDiedItemTimeOut", PlayerDiedItemTimeOut);

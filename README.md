@@ -52,6 +52,7 @@ When you see `Open http://127.0.0.1:5080`, open <http://127.0.0.1:5080> in your 
 | Walk | Left-click the ground, or the arrow keys |
 | Run | Right-click the ground; hold to keep running |
 | Attack | Click a monster next to you, or press Space |
+| Sail | Talk to the boatman (船夫); left-click to steer, right-click for full speed, left-click the shore to land |
 | Mine | Wear a pickaxe (鹤嘴锄), then left-click the rock wall next to you; keeps digging until you move or click |
 | Attack in place | Shift + left-click |
 | Cast a skill | Point at the target and press the skill's key; hold to keep casting |
@@ -92,6 +93,7 @@ Settings are in `Packs/mir-176/Configs/Setup.ini`. Restart the server after chan
 | `DropRate` | Drop rate multiplier | 10 |
 | `InstantRun` | Run at once, without a walking step first | True |
 | `AutoPickupGold` | Pick up gold by walking over it | True |
+| `Sailing` | Boats: the boatman (船夫) in 盟重, 苍月岛 and 白日门 takes you to sea; `Envir/SeaRoutes.txt` holds the routes | True |
 | `FixedLight` | Time of day to keep; `Normal` lets day and night change | Day |
 
 > The two multipliers are set high for quick solo play. Set both to 1 for the original pace.

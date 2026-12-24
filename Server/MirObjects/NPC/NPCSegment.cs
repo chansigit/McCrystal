@@ -458,6 +458,12 @@ namespace Server.MirObjects
                     acts.Add(new NPCActions(ActionType.Move, parts[1], tempx, tempy));
                     break;
 
+                case "SAIL": // map x y fare
+                    if (parts.Length < 5) return;
+
+                    acts.Add(new NPCActions(ActionType.Sail, parts[1], parts[2], parts[3], parts[4]));
+                    break;
+
                 case "INSTANCEMOVE":
                     if (parts.Length < 5) return;
 
@@ -3116,6 +3122,12 @@ namespace Server.MirObjects
                             if (coords.X > 0 && coords.Y > 0) player.Teleport(targetmap, coords);
                             else player.TeleportRandom(200, 0, targetmap);
                         }
+                        break;
+
+                    case ActionType.Sail:
+                        if (Envir.GetMapByNameAndInstance(param[0]) is Map sea && int.TryParse(param[1], out int seaX) &&
+                            int.TryParse(param[2], out int seaY) && uint.TryParse(param[3], out uint fare))
+                            player.Sail(sea, new Point(seaX, seaY), fare);
                         break;
 
                     case ActionType.InstanceMove:

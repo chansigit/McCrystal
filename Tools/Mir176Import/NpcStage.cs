@@ -242,6 +242,21 @@ public static class NpcStage
             });
         }
 
+        // Not in 1.76: the boatmen of the three towns by the sea. Envir/SeaRoutes.txt says where
+        // the water leads, and Sailing in Setup.ini turns it all on or off.
+        foreach (var (mapFile, x, y, seaX, seaY) in new[] { ("3", 320, 336, 291, 99), ("5", 135, 325, 111, 366), ("11", 182, 324, 420, 201) })
+        {
+            string fileName = $"Boatman-{mapFile}";
+            scripts.Add(new Script(fileName + ".txt", "[@MAIN]\n要出海吗？船费一千金币，我送你到海边上船。\n"
+                + "左键慢行，右键全速。朝岸边左键就能上岸。\n大地图上标着航线，开到海的尽头就到下一处了。\n \n<出海/@sail>\n<离开/@exit>\n\n"
+                + $"[@sail]\n#IF\n#ACT\nSAIL {mapFile} {seaX} {seaY} 1000\n"));
+            npcs.Add(new NPCInfo
+            {
+                Index = npcs.Count + 1, FileName = fileName, Name = "船夫", MapIndex = mapIndex[mapFile],
+                Location = new System.Drawing.Point(x, y), Image = 3,
+            });
+        }
+
         int orphans = files.Count - merchants.Count + missingScripts.Count;
 
         report.AppendLine("## NPC");
