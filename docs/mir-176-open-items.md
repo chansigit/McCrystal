@@ -22,6 +22,13 @@ since Crystal's AI 26 broadcasts nothing but `S.ObjectRangeAttack`.
 
 ## Built since this list was written
 
+**挖矿 (mining) works.** Nothing ever came out of the rock: `Configs/Mines.ini` named the
+ores in English (`GoldOre`), which matched no item here, and the browser client had no way
+to dig. The table now has the official five ores (铜矿 was missing) under their own names,
+ore no longer stacks (a merged stack kept only the first piece's purity), and
+`src/mining.js` digs when a player with a 鹤嘴锄 clicks the wall beside them. `RefineSystem.ini`
+had the same English name for 黑铁矿石, so weapon refining never counted it.
+
 **合成 (crafting) is reachable.** `src/craft.js` opens on `PanelType.Craft` -- the same
 S.NPCGoods a shop arrives as -- lists what the NPC makes, picks one bag slot per material
 and sends `C.CraftItem`. The seven NPCs are 沓水店老板 (`0109` 4,8), 药房小老板 (`0119`

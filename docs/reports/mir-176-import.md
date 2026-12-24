@@ -107,7 +107,7 @@
 | 40 | Meat | None | None | 50 | 2 | 同名比对 | 肉、鸡肉 |
 | 41 | Nothing | None | None | 50 | 2 | **本工具判断** | 金币1、血剑碎片 |
 | 42 | CraftingMaterial | None | None | 50 | 6 | 同名比对 | 食人树叶、毒蜘蛛牙齿、食人树的果实、蝎子的尾巴 … |
-| 43 | Ore | None | None | 50 | 7 | 同名比对 | 铜矿、铁矿、银矿、金矿 … |
+| 43 | Ore | None | None | 1 | 7 | 同名比对 | 铜矿、铁矿、银矿、金矿 … |
 | 44 | CraftingMaterial | None | None | 50 | 8 | 同名比对 | 沃玛号角、祖玛头像、玉水晶、血魔心脏 … |
 | 45 | Nothing | None | None | 50 | 3 | **本工具判断** | 骰子、木料、佛牌 |
 | 46 | Quest | None | None | 50 | 4 | **本工具判断** | 药剂师的信、介绍信、山洞凭证、筹码 |

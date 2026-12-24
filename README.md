@@ -52,6 +52,7 @@ When you see `Open http://127.0.0.1:5080`, open <http://127.0.0.1:5080> in your 
 | Walk | Left-click the ground, or the arrow keys |
 | Run | Right-click the ground; hold to keep running |
 | Attack | Click a monster next to you, or press Space |
+| Mine | Wear a pickaxe (鹤嘴锄), then left-click the rock wall next to you; keeps digging until you move or click |
 | Attack in place | Shift + left-click |
 | Cast a skill | Point at the target and press the skill's key; hold to keep casting |
 | Bag and equipment | I |

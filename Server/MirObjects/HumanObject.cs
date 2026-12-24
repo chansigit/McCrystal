@@ -3316,6 +3316,7 @@ namespace Server.MirObjects
                     return;
                 /*}*/
                 if (CurrentMap.Mine == null) return;
+                if (target.X < 0 || target.Y < 0 || target.X >= CurrentMap.Width || target.Y >= CurrentMap.Height) return;
                 MineSpot Mine = CurrentMap.Mine[target.X, target.Y];
                 if ((Mine == null) || (Mine.Mine == null)) return;
                 if (Mine.StonesLeft > 0)
@@ -3371,7 +3372,7 @@ namespace Server.MirObjects
                     if (Envir.Time > Mine.LastRegenTick)
                     {
                         Mine.LastRegenTick = Envir.Time + Mine.Mine.SpotRegenRate * 60 * 1000;
-                        Mine.StonesLeft = (byte)Envir.Random.Next(Mine.Mine.MaxStones);
+                        Mine.StonesLeft = (byte)(1 + Envir.Random.Next(Mine.Mine.MaxStones));
                     }
                 }
             }
