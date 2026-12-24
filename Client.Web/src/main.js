@@ -30,6 +30,7 @@ import { uiScale } from "./ui-scale.js";
 import { makeDraggable } from "./drag.js";
 import { GameAudio } from "./audio.js";
 import { castSounds, swingSound } from "./spell-sounds.js";
+import { mineInterval, holdsPickaxe, mineHitEffect, MINE_EFFECT, MINE_SOUND } from "./mining.js";
 import { chatCommand, ChatHistory } from "./chat.js";
 import { NPCDialog } from "./npc.js";
 import { Shop } from "./shop.js";
@@ -171,6 +172,7 @@ const world = new World($("game"), (point, entity, running, forced, harvesting) 
   if (!running && entity?.kind !== "item") {
     state.turnPoint = point;
     world.walkPointer = pointer;
+    if (startMining(point)) { state.path = []; state.destination = null; state.pickupTarget = false; return; }
     state.path = world.walkPath(point);
     state.destination = state.path.at(-1) || null;
   } else {
@@ -728,6 +730,12 @@ function receive(type, p) {
       world.addSpellObject(p);
       if (spellObjectSound(p.Spell)) gameAudio.play(spellObjectSound(p.Spell));
       break;
+    case "MapEffect":
+      if (p.Effect === MINE_EFFECT) {
+        world.addSpellEffect(mineHitEffect(p.Value), null, p.Location);
+        gameAudio.play(MINE_SOUND);
+      }
+      break;
     case "ObjectEffect":
       for (const entry of world.addObjectEffect(p, state.user))
         if (entry.sound) gameAudio.play(entry.sound);
@@ -1186,6 +1194,30 @@ function cancelAttack() {
   if (state.attackTarget != null) state.path = [];
   state.attackTarget = null;
   state.queuedAttack = false;
+  state.mining = null;
+}
+// Remembers the wall being dug and the cell it is dug from, so being moved ends it.
+function startMining(point) {
+  const user = state.user, direction = directionTo(user.Location, point);
+  const can = direction >= 0 && holdsPickaxe(user, state.items.get(user.Equipment?.[0]?.ItemIndex)) &&
+    world.wallAhead(direction);
+  state.mining = can ? { direction, X: user.Location.X, Y: user.Location.Y } : null;
+  return can;
+}
+function mine() {
+  const user = state.user, { direction, X, Y } = state.mining;
+  if (user.Location.X !== X || user.Location.Y !== Y || !world.wallAhead(direction) ||
+      !holdsPickaxe(user, state.items.get(user.Equipment?.[0]?.ItemIndex))) { state.mining = null; return; }
+  const now = performance.now();
+  if (now < (state.nextAttack || 0)) return;
+  // Only a swing without a skill digs (HumanObject.Attack).
+  send("Attack", { Direction: direction, Spell: 0 });
+  gameAudio.play(10052);
+  user.Direction = direction;
+  user.attackStartedAt = now;
+  user.attackAction = "Mine";
+  state.nextAttack = now + mineInterval(user.Level);
+  state.nextMove = now + 570;
 }
 function queueAttack() {
   skills.cancel();
@@ -1562,6 +1594,9 @@ setInterval(() => {
     attack();
     return;
   }
+  if (dx || dy || world.runPointer) state.mining = null;
+  else if (world.walkPointer) startMining(world.pointerCell(world.walkPointer));
+  if (state.mining) { state.path = []; state.turnPoint = null; mine(); return; }
   if (dx || dy) {
     world.runPointer = null;
     state.path = [];

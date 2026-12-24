@@ -47,7 +47,7 @@ public static class ItemStage
         [40] = new(ItemType.Meat, Stack: 50),
         [41] = new(ItemType.Nothing, Stack: 50),                  // Judged: 金币1, 血剑碎片
         [42] = new(ItemType.CraftingMaterial, Stack: 50),
-        [43] = new(ItemType.Ore, Stack: 50),
+        [43] = new(ItemType.Ore), // one to a slot: each piece has its own purity
         [44] = new(ItemType.CraftingMaterial, Stack: 50),
         [45] = new(ItemType.Nothing, Stack: 50),                  // Judged: 骰子, 木料, 佛牌
         [46] = new(ItemType.Quest, Stack: 50),                    // Judged: letters and permits

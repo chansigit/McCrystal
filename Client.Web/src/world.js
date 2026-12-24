@@ -279,6 +279,12 @@ export class World {
     }
     return path;
   }
+  // Rock, a building or the edge of the map; someone standing there is not a wall.
+  wallAhead(direction) {
+    if (!this.map || !this.user || !directions[direction]) return false;
+    const [dx, dy] = directions[direction], X = this.user.Location.X + dx, Y = this.user.Location.Y + dy;
+    return !this.grid.isInside(X, Y) || !this.grid.isWalkableAt(X, Y);
+  }
   walkPath(point) {
     if (!this.user) return [];
     const direct = walkingPath(directionTo(this.user.Location, point), direction => this.straightPath(direction, 1));
