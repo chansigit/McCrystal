@@ -20,6 +20,7 @@ import {
   HeartHandshake,
   Shield,
 } from "lucide";
+import { weatherName } from "./weather.js";
 import { World, directions, directionTo } from "./world.js";
 import { movementLength, beginMotion, resetMotion, MOVE_INTERVAL, blockedTurn } from "./movement.js";
 import { meleeTarget } from "./combat.js";
@@ -83,6 +84,11 @@ const icons = {
 };
 createIcons({ icons });
 const gameAudio = new GameAudio();
+function setWeather(setting, arrived = false) {
+  world.sky.set(Number(setting) || 0, arrived, performance.now());
+  $("weather").textContent = weatherName(world.sky.setting);
+}
+setInterval(() => { if (world.sky) gameAudio.setWeather(world.sky.rain, world.sky.snow); }, 250);
 gameAudio.setMusic(INTRO_MUSIC);
 const doorFrames = preloadDoor((index) => `/assets/frame?library=ChrSel&index=${index}`);
 const vitals = new Vitals($("vitals-orb"));
@@ -214,6 +220,7 @@ window.__monsters = () => [...world.entities.values()]
 world.minimap.send = send;
 world.doors.send = send;
 await world.init();
+world.sky.onThunder = (delay) => gameAudio.thunder(delay);
 function send(type, data = {}) {
   if (state.socket?.readyState === WebSocket.OPEN) {
     state.socket.send(JSON.stringify({ type, data }));
@@ -254,6 +261,7 @@ function connect() {
   };
   socket.onerror = () => status("无法连接，请检查服务端是否已启动");
   socket.onclose = () => {
+    setWeather(0, true);
     if (state.socket !== socket) return;
     state.ready = false;
     state.path = [];
@@ -394,6 +402,7 @@ function receive(type, p) {
     case "TimeOfDay":
       world.worldLights = p.Lights;
       break;
+    case "MapWeather": setWeather(p.Weather); break;
     case "WorldMapSetupInfo": world.minimap.setWorld(p.Setup); break;
     case "NewMapInfo": world.minimap.receive(p.MapIndex, p.Info); break;
     case "NPCUpdate": npc.objectID = p.NPCID; break;
@@ -596,6 +605,7 @@ function receive(type, p) {
       // the server's own clock instead (GameScene.cs:10589).
       world.mapLights = p.Lights;
       world.mapDarkLight = p.MapDarkLight;
+      setWeather(p.Weather ?? p.WeatherParticles, true); // the two packets name it differently
       npc.close();
       skills.cancel();
       cancelAttack();
@@ -1082,6 +1092,7 @@ function receive(type, p) {
         `${Math.max(0, Date.now() - Number(p.Time))} ms`;
       break;
     case "LogOutSuccess":
+      setWeather(0, true);
       state.characters = p.Characters || state.characters;
       leaveWorld();
       showCharacters();

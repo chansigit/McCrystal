@@ -22,6 +22,12 @@ since Crystal's AI 26 broadcasts nothing but `S.ObjectRangeAttack`.
 
 ## Built since this list was written
 
+**Weather is ours too.** `Weather` in Setup.ini; `Envir/Weather.txt` names the maps under each sky
+and the odds, and a map not in it is indoors. `Climate` moves it on, `S.MapWeather` tells players;
+`WeatherSetting.Light` and `.Heavy` are the strength, which the native client ignores. In the web
+client `src/weather.js` draws it: one pass on the ground, one in the air, and snow on each piece of
+scenery by itself, since those stand among the players. It changes nothing but how things look.
+
 **航海 (sailing) is ours, not 1.76's.** `Sailing` in Setup.ini turns it on. The maps mark water
 only by its ground tile, so `Map.IsWaterTile` and `src/sailing.js` both know the ten tiles;
 standing on water is what being in a boat means, and nothing else records it. Three 船夫, added
@@ -251,7 +257,8 @@ The 景物 switch in the top bar goes back to the classic art at any time.
 - **Trees.** Of the seven big leafy trees, the commonest (about 3,900 copies) is redrawn:
   `Tools/TreeArt/grow.py` grows and renders three of it in Blender, `pack.py` puts them in
   `Client.Web/wwwroot/trees`, and `trees.js` finds the classic strips on the map and draws
-  a whole tree in their place. The other six (first frames 1360, 1368, 1386, 1395, 1401
+  a whole tree in their place. They do not move.
+  Warping the picture, by mesh or by noise in a shader, was tried and looks like water. The other six (first frames 1360, 1368, 1386, 1395, 1401
   and 1412 of `Objects.Lib`) each need a species in `grow.py` and a line in `KINDS`.
 - **Water.** `water.js` is one filter over the ground: what is blue there is water. Shore
   pieces have water painted in, so they are drawn with the ground; `shore-art.js` lists

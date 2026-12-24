@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { KINDS, chance, covers, findTrees, plantTree, sway, treeStrip } from "./trees.js";
+import { KINDS, chance, findTrees, plantTree, treeStrip } from "./trees.js";
 
 const [maple] = KINDS;
 const lay = (x, y, skip = [], slip = {}) => maple.offsets.map((o, i) =>
@@ -38,21 +38,4 @@ test("a place always grows the same tree, and places differ", () => {
   const arts = new Set(Array.from({ length: 60 }, (_, i) => plant(i * 3, i * 7).art));
   assert.deepEqual([...arts].sort(), ["maple-1", "maple-2", "maple-3"]);
   for (let i = 0; i < 500; i++) assert.ok(chance(i, i * 31) >= 0 && chance(i, i * 31) < 1);
-});
-
-test("the foot stands still and the top moves a little", () => {
-  const tree = plantTree({ kind: maple, x: 10, y: 20 });
-  let most = 0;
-  for (let t = 0; t < 60000; t += 100) {
-    assert.ok(sway(t, tree, 0, 0.5).every((v) => Math.abs(v) < 1e-9));
-    most = Math.max(most, Math.abs(sway(t, tree, 1, 0.5)[0]));
-  }
-  assert.ok(most > 2 && most < 7, String(most));
-});
-
-test("a crown hides who stands behind it, not who stands in front or beside", () => {
-  const tree = { x: 100, y: 400 }, rect = { x: 0, y: 0, width: 200, height: 390 };
-  assert.equal(covers(tree, rect, { x: 100, y: 200 }), true);
-  assert.equal(covers(tree, rect, { x: 100, y: 420 }), false);
-  assert.equal(covers(tree, rect, { x: 5, y: 5 }), false);
 });

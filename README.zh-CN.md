@@ -77,6 +77,7 @@ cd ~/McCrystal
 | `@GIVESKILL ThunderBolt 3` | 学技能，技能名用英文，最高 3 级 |
 | `@LIGHT Day` | 固定昼夜：`Day` 白天、`Night` 黑夜、`Dawn` 黎明、`Evening` 傍晚，`Normal` 恢复自动变化 |
 | `@SUPERMAN` | 无敌模式开关 |
+| `@WEATHER Rain Big` | 设定天气：`Rain`（雨）或 `Snow`（雪）加 `Small`、`Medium`、`Big`；`Fog`（雾）；`Clear`（晴）；`Auto` 恢复自动变化 |
 | `@GAMEMASTER` | GM 模式开关；开着的时候怪物不会主动打你 |
 
 浏览器里还有一个 GM 管理后台：<http://127.0.0.1:5082>，密码是同一个文件 `[Admin]` 下的 `Password`。
@@ -92,6 +93,7 @@ cd ~/McCrystal
 | `InstantRun` | 不用助跑，直接跑 | True |
 | `AutoPickupGold` | 走过地上的金币就自动捡起来 | True |
 | `Sailing` | 航海：盟重、苍月岛、白日门的船夫送你出海，航线写在 `Envir/SeaRoutes.txt` | True |
+| `Weather` | 户外的雨、雪、雾，自动变化；地图和概率写在 `Envir/Weather.txt` | True |
 | `FixedLight` | 固定的昼夜，`Normal` 是自动变化 | Day |
 
 > 这两个倍数是为了自己玩得快调高的，想体验原版节奏就都改成 1。

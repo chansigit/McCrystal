@@ -1,0 +1,11 @@
+; Skies: the maps under each, then how likely rain, snow and fog are against each other.
+; A map that is not here is indoors. @WEATHER sets the weather by hand, Setup.ini Weather=False turns it off.
+; maps                                rain snow fog
+0,1,01132,01142,01152,D12              6    3    2
+11,12,R001                             6    2    4
+2                                      3    2    5
+3                                      2    1    1
+4                                      2    5    3
+5                                      6    1    4
+F003,F004                              3    3    3
+G001,G002,G003,G004,G005,G006,G007,G008,G009,G010,G011,G013,G014  4 3 1

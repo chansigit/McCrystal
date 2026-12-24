@@ -2087,6 +2087,26 @@ namespace ServerPackets
             writer.Write((byte)Lights);
         }
     }
+    /// <summary>The weather over the map the player is on has changed.</summary>
+    public sealed class MapWeather : Packet
+    {
+        public override short Index
+        {
+            get { return (short)ServerPacketIds.MapWeather; }
+        }
+
+        public WeatherSetting Weather;
+
+        protected override void ReadPacket(BinaryReader reader)
+        {
+            Weather = (WeatherSetting)reader.ReadUInt16();
+        }
+
+        protected override void WritePacket(BinaryWriter writer)
+        {
+            writer.Write((ushort)Weather);
+        }
+    }
     public sealed class ChangeAMode : Packet
     {
         public override short Index

@@ -535,6 +535,8 @@ public abstract class Packet
                 return new S.ReturnToLogin();
             case (short)ServerPacketIds.TimeOfDay:
                 return new S.TimeOfDay();
+            case (short)ServerPacketIds.MapWeather:
+                return new S.MapWeather();
             case (short)ServerPacketIds.ChangeAMode:
                 return new S.ChangeAMode();
             case (short)ServerPacketIds.ChangePMode:

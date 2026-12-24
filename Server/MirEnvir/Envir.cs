@@ -263,6 +263,10 @@ namespace Server.MirEnvir
 
         public LightSetting Lights;
 
+        private Climate climate;
+        /// <summary>The weather, or null when the server has none.</summary>
+        public Climate Climate => !Settings.Weather ? null : climate ??= new Climate(
+            Path.Combine(Settings.EnvirPath, "Weather.txt"), new Random(Random.Next(int.MaxValue)), Time);
         private SeaRoutes seaRoutes;
         public SeaRoutes SeaRoutes => seaRoutes ??= new SeaRoutes(Path.Combine(Settings.EnvirPath, "SeaRoutes.txt"), name => GetMapByNameAndInstance(name));
         public LinkedList<MapObject> Objects = new LinkedList<MapObject>();
@@ -2241,6 +2245,7 @@ namespace Server.MirEnvir
                             conTime = Time;
 
                             AdjustLights();
+                            Climate?.Process(Time, TellWeather);
 
                             lock (Connections)
                             {
@@ -2550,6 +2555,13 @@ namespace Server.MirEnvir
 
                 MessageQueue.Enqueue(GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.ThreadLoopError), ex));
             }
+        }
+
+        private void TellWeather(Func<string, bool> over)
+        {
+            foreach (PlayerObject player in Players)
+                if (player.CurrentMap != null && over(player.CurrentMap.Info.FileName))
+                    player.Enqueue(new S.MapWeather { Weather = player.CurrentMap.Weather });
         }
 
         private void AdjustLights()
