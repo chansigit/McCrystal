@@ -276,6 +276,11 @@ The 景物 switch in the top bar goes back to the classic art at any time.
   them, written by `Tools/WaterArt/shore.py`. Waves and
   averages are worked out on small pictures (`WaterFilter.apply`): at full size a large window
   over open sea ran at 31 fps.
+- **Changing maps.** The old scene stays up until `World.loadView` has the first sight of the new one, on the graphics
+  card too, and the shaders are ready. The last two maps are kept.
+- **Rough ground** (`isRoughGround`: cracks, rubble, bones) keeps its tiles, which run out into the new ground.
+  Not done: cliffs and houses have the old sand painted in at their feet, and it shows as faint squares there and cuts
+  tree shadows off.
 - **Speed.** Noise is looked up in a picture (`noise.js`), not worked out, except in `air`, where looking it up was
   slower. Wide blurs read a shrunk copy (`shrink`). Repainting the ground must fit in one frame, for it happens every
   two cells of a run: 11 ms at 5120x2660, from 21. `warm.js` builds the shaders at the login screen; a new filter has to be

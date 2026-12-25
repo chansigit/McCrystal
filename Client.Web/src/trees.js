@@ -57,6 +57,19 @@ export function findTrees(strips) {
   return trees;
 }
 
+/// <summary>Puts behind a tree what its strips were in front of: takes the things its crown lies over.</summary>
+// A strip had the depth of its own cell, often a few rows below the trunk's foot, where the whole tree has
+// its depth now so that players pass before and behind it rightly. A cliff between the two would cut it up.
+export function putBehind(tree, strips, things) {
+  const rows = new Map(strips.map((strip) => [strip.x, strip.y])), columns = [...rows.keys()];
+  for (const thing of things) {
+    if (thing.tree || thing.z < tree.y || strips.includes(thing)) continue;
+    // The new crown can be wider than the old one was: there the nearest strip counts.
+    const nearest = columns.reduce((a, b) => Math.abs(b - thing.x) < Math.abs(a - thing.x) ? b : a);
+    if (thing.y <= rows.get(nearest)) thing.z = tree.y - 0.5 + thing.y / 1e4;
+  }
+}
+
 /// <summary>A found tree's picture, place, size and shade.</summary>
 export function plantTree({ kind, x, y }) {
   const size = 0.86 + chance(x, y, 1) * 0.28, level = 255 * (0.84 + chance(x, y, 2) * 0.16);

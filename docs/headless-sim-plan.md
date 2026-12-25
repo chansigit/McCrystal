@@ -343,6 +343,8 @@ M2 是去留判断点:倍速太低就先优化广播和对象遍历。
 
 - 主循环:`Server/MirEnvir/Envir.cs` 的 `WorkLoop()`;逻辑时钟 `Time` 只在循环开头一处赋值。
 - 怪物线程:同文件的 `ThreadLoop()`;对象入列在 `Server/MirObjects/MapObject.cs` 的 `Spawned()`。
+- 真实时钟下的主循环每轮至少 5 ms(`LoopMilliseconds`),有空就睡;怪物每 20 ms 过一遍(`MonsterMilliseconds`),每轮每只最多一次。
+  非怪物对象另有一张表 `Envir.OtherObjects`,到期的宠物由怪物线程挑出、主循环处理。虚拟时钟不走这些,仍逐个处理 `Envir.Objects`。
 - 管理动作队列:`Envir.AdminActions` / `ProcessAdminActions()`,主循环每轮开头清空。
 - 连接和封包分发:`Server/MirNetwork/MirConnection.cs` 的 `Process()` / `ProcessPacket()`;角色在 `StartGame` 流程里创建。
 - 地图处理和广播:`Server/MirEnvir/Map.cs` 的 `Process()`、`Broadcast()`。

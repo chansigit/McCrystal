@@ -24,7 +24,10 @@ namespace Server.MirEnvir
         public long EndTime = 0;
         public LinkedList<MapObject> ObjectsList = new LinkedList<MapObject>();
         public LinkedListNode<MapObject> _current = null;
+        public bool Behind = false; // there was no time for all of them
         public bool Stop = false;
+        // Pets that are due. They act for players, so the main loop processes them.
+        public List<MapObject> Pets = new List<MapObject>();
     }
     public class RandomProvider
     {
@@ -270,6 +273,8 @@ namespace Server.MirEnvir
         private SeaRoutes seaRoutes;
         public SeaRoutes SeaRoutes => seaRoutes ??= new SeaRoutes(Path.Combine(Settings.EnvirPath, "SeaRoutes.txt"), name => GetMapByNameAndInstance(name));
         public LinkedList<MapObject> Objects = new LinkedList<MapObject>();
+        // Those of them that are not monsters, kept while monsters have threads of their own.
+        public readonly LinkedList<MapObject> OtherObjects = new LinkedList<MapObject>();
         public Dictionary<int, NPCScript> Scripts = new Dictionary<int, NPCScript>();
         public Dictionary<string, Timer> Timers = new Dictionary<string, Timer>();
 
@@ -2146,6 +2151,7 @@ namespace Server.MirEnvir
                 var lineMessageTime = Time + Settings.Minute * Settings.LineMessageTimer;
                 var processTime = Time + 1000;
                 var startTime = Time;
+                var monsterTime = Time;
 
                 var processCount = 0;
                 var processRealCount = 0;
@@ -2283,34 +2289,51 @@ namespace Server.MirEnvir
                         }
 
                         // A simulation tick covers the whole list, starting from the top.
+                        // With monster threads this loop has only the rest: walking past every monster
+                        // of a large world to find it took most of the loop's time.
+                        var objects = UseMobThreads ? OtherObjects : Objects;
                         if (Clock.IsVirtual)
-                            current = Objects.First;
+                            current = objects.First;
 
                         if (current == null)
-                            current = Objects.First;
+                            current = objects.First;
 
-                        if (current == Objects.First)
+                        if (current == objects.First)
                         {
                             LastRunTime = Time - startTime;
                             startTime = Time;
                         }
 
-                        if (UseMobThreads)
+                        if (UseMobThreads && (Time >= monsterTime || MobThreads.Any(info => info.Behind)))
                         {
-                            for (var j = 1; j < MobThreads.Length; j++)
-                            {
-                                var Info = MobThreads[j];
-
-                                if (!Info.Stop) continue;
-                                Info.EndTime = Time + 10;
-                                Info.Stop = false;
-                            }
+                            monsterTime = Time + MonsterMilliseconds;
                             lock (_locker)
                             {
+                                for (var j = 0; j < MobThreads.Length; j++)
+                                {
+                                    MobThreads[j].EndTime = Time + 10;
+                                    MobThreads[j].Stop = false;
+                                }
                                 Monitor.PulseAll(_locker); //changing a blocking condition. (this makes the threads wake up!)
                             }
                             //run the first loop in the main thread so the main thread automaticaly 'halts' until the other threads are finished
                             ThreadLoop(MobThreads[0]);
+                            lock (_locker)
+                            {
+                                // Looks up now and then, for a stopping server interrupts the others.
+                                while (Running && MobThreads.Any(info => !info.Stop)) Monitor.Wait(_locker, 100);
+                            }
+                            foreach (var info in MobThreads)
+                            {
+                                foreach (var pet in info.Pets)
+                                {
+                                    if (pet.Node == null) continue; // an earlier one was the end of it
+                                    pet.Process();
+                                    pet.SetOperateTime();
+                                    processCount++;
+                                }
+                                info.Pets.Clear();
+                            }
                         }
 
                         var TheEnd = false;
@@ -2324,15 +2347,12 @@ namespace Server.MirEnvir
                             }
 
                             var next = current.Next;
-                            if (!UseMobThreads || current.Value.Race != ObjectType.Monster || current.Value.Master != null)
+                            if (Time > current.Value.OperateTime)
                             {
-                                if (Time > current.Value.OperateTime)
-                                {
-                                    current.Value.Process();
-                                    current.Value.SetOperateTime();
-                                }
-                                processCount++;
+                                current.Value.Process();
+                                current.Value.SetOperateTime();
                             }
+                            processCount++;
 
                             if (Clock.IsVirtual)
                             {
@@ -2418,8 +2438,13 @@ namespace Server.MirEnvir
                             });
                         }
 
-                        //   if (Players.Count == 0) Thread.Sleep(1);
-                        //   GC.Collect();
+                        // Nothing in the world is timed finer than this, and going round without a
+                        // pause kept two cores busy with an empty world.
+                        if (!Clock.IsVirtual)
+                        {
+                            var rest = Time + LoopMilliseconds - Clock.ElapsedMilliseconds;
+                            if (rest > 0) Thread.Sleep((int)rest);
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -2487,20 +2512,24 @@ namespace Server.MirEnvir
                 Thread.Sleep(1);
         }
 
+        // How long one round of the main loop takes when there is little to do.
+        private const int LoopMilliseconds = 5;
+        // How often the monsters are gone through, to see which of them have something to do.
+        private const int MonsterMilliseconds = 20;
+
+        // Processes the monsters of one thread: each round every one of them once, or as many as there
+        // is time for, going on from there in the next. Time stands still during a round, so there is
+        // nothing to be had from going over them again.
         private void ThreadLoop(MobThread Info)
         {
-            Info.Stop = false;
-
             try
             {
-                var stopping = false;
-                if (Info._current == null)
-                    Info._current = Info.ObjectsList.First;
-                stopping = Info._current == null;
+                var left = Info.ObjectsList.Count;
 
                 while (Running)
                 {
-                    if (Info._current == null)
+                    if (left-- <= 0) { }
+                    else if (Info._current == null)
                         Info._current = Info.ObjectsList.First;
                     else
                     {
@@ -2518,35 +2547,33 @@ namespace Server.MirEnvir
                         {
                             if (Info._current.Value.Master == null) //since we are running multithreaded, dont allow pets to be processed (unless you constantly move pets into their map appropriate thead)
                             {
-                                Info._current.Value.Process();
-                                Info._current.Value.SetOperateTime();
+                                try
+                                {
+                                    Info._current.Value.Process();
+                                    Info._current.Value.SetOperateTime();
+                                }
+                                catch (Exception ex) when (ex is not ThreadInterruptedException)
+                                {
+                                    // One bad monster must not end the thread: the main loop waits for it.
+                                    Info._current.Value.OperateTime = Time + 1000;
+                                    MessageQueue.Enqueue(GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.ThreadLoopError), ex));
+                                }
                             }
+                            else Info.Pets.Add(Info._current.Value);
                         }
                         Info._current = next;
                     }
 
-                    //if it's the main thread > make it loop till the subthreads are done, else make it stop after 'endtime'
-                    if (Info.Id == 0)
-                    {
-                        stopping = true;
-                        for (var x = 1; x < MobThreads.Length; x++)
-                        {
-                            if (MobThreads[x].Stop == false)
-                            {
-                                stopping = false;
-                            }
-                        }
-                        if (!stopping) continue;
-                        Info.Stop = stopping;
-                        return;
-                    }
-
-                    if (Stopwatch.ElapsedMilliseconds <= Info.EndTime || !Running) continue;
-                    Info.Stop = true;
+                    if (left > 0 && Stopwatch.ElapsedMilliseconds <= Info.EndTime) continue;
+                    Info.Behind = left > 0;
                     lock (_locker)
                     {
+                        Info.Stop = true;
+                        Monitor.PulseAll(_locker);
+                        if (Info.Id == 0) return; // the main loop's own share
                         while (Info.Stop) Monitor.Wait(_locker);
                     }
+                    left = Info.ObjectsList.Count;
                 }
             }
             catch (Exception ex)
@@ -3749,6 +3776,7 @@ namespace Server.MirEnvir
             StartPoints.Clear();
             StartItems.Clear();
             Objects.Clear();
+            OtherObjects.Clear();
             Players.Clear();
             Heroes.Clear();
             GTMapList.Clear();

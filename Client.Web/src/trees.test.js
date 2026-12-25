@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { KINDS, chance, findTrees, plantTree, treeStrip } from "./trees.js";
+import { putBehind, KINDS, chance, findTrees, plantTree, treeStrip } from "./trees.js";
 
 const [maple] = KINDS;
 const lay = (x, y, skip = [], slip = {}) => maple.offsets.map((o, i) =>
@@ -56,4 +56,16 @@ test("every picture a tree may ask for is there", async () => {
   const wanted = KINDS.flatMap((kind) => kind.variants.map((n) => `${kind.name}-${n}`));
   assert.deepEqual(Object.keys(art).sort(), wanted.sort());
   for (const name of wanted) for (const file of [name, `${name}-shadow`]) await access(new URL(`${file}.webp`, folder));
+});
+
+test("a cliff that a tree's strips were in front of goes behind the whole tree", () => {
+  const strips = [{ x: 10, y: 20 }, { x: 11, y: 21 }], tree = { y: 15 * 32 };
+  const thing = (x, y) => ({ x, y, z: y * 32 + 31 });
+  const cliff = thing(10, 18), beside = thing(12, 21), front = thing(11, 24), far = thing(10, 5), z = far.z, before = front.z;
+  putBehind(tree, strips, [cliff, beside, front, far, { tree: {}, x: 10, y: 18, z: 999 }]);
+  assert.ok(cliff.z < tree.y);
+  assert.ok(beside.z < tree.y);   // under a crown wider than the old one
+  assert.ok(cliff.z < beside.z);  // and they keep their order
+  assert.equal(front.z, before);
+  assert.equal(far.z, z);
 });
