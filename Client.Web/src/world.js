@@ -1,4 +1,4 @@
-import { AlphaFilter, Application, Container, Sprite, Text, Assets, Graphics, RenderTexture, Texture } from "pixi.js";
+import { AlphaFilter, Application, Container, Sprite, Text, Assets, Graphics, Rectangle, RenderTexture, Texture } from "pixi.js";
 import PF from "pathfinding";
 import { motionPosition, worldScale, canPath, walkingPath, singleDetourStep, directionTo } from "./movement.js";
 import { textureBytes, textureEvictions } from "./texture-budget.js";
@@ -19,8 +19,10 @@ import { monsterOverlays } from "./monster-overlay.js";
 import { poisonTint, poisonDots } from "./poison.js";
 import { findTrees, plantTree, treeStrip } from "./trees.js";
 import { isShore, isWetTile, WaterFilter } from "./water.js";
+import { goesWithOpenGround, isBank, loadGround } from "./ground.js";
 import { Air, GroundWeather, Sky, SnowOnThings, wetTint } from "./weather.js";
-import { waterCells, drawBoatBack, drawBoatFront, swell } from "./sailing.js";
+import { waterCells, headingOf } from "./sailing.js";
+import { Boats } from "./boats.js";
 import { effectiveSetting, needsDarkness, darknessColour, lightsFor, LIGHT_STOPS,
   LIGHT_SETTING } from "./lighting.js";
 import { createMissile, createMonsterMissile } from "./missile.js";
@@ -102,15 +104,35 @@ export class World {
     this.itemTooltip.hidden = true;
     this.host.append(this.itemTooltip);
     this.floor = new Container();
+    // Paving and rock, then grass, sand and earth, then the pieces laid on both.
+    this.paving = new Container();
+    this.openGround = new Container();
+    this.openTiles = new Container();
+    this.bankTiles = new Container();
+    this.banks = new Container(); // river banks lie over the tiles
+    this.banks.sortableChildren = true;
+    this.openGround.addChild(this.openTiles, this.bankTiles, this.banks);
+    this.laid = new Container();
+    this.floor.addChild(this.paving, this.openGround, this.laid);
+    this.paving.filterArea = this.openGround.filterArea = new Rectangle(); // what is on screen, in the world's pixels
+    // New ground costs too much to draw every frame, and it lies still: it is painted into a picture
+    // a little larger than the screen, and that is moved about until it no longer covers it.
+    this.floorScene = new Container();
+    this.painted = new Sprite();
+    this.painted.visible = false;
+    this.moving = new Container(); // tiles that change by themselves
+    loadGround().then((filters) => { this.groundFilters = filters; })
+      .catch((error) => console.warn("The old ground stays:", error));
     this.objects = new Container();
     this.objects.sortableChildren = true;
     // The ground and the shore pieces that have water painted in go through one filter.
     this.shore = new Container();
     this.shore.sortableChildren = true;
     this.ground = new Container();
-    this.ground.addChild(this.floor, this.shore);
+    this.ground.addChild(this.floor, this.painted, this.moving, this.shore);
     this.ground.filterArea = this.app.screen;
-    this.waterFilter = new WaterFilter();
+    this.boats = new Boats();
+    this.waterFilter = new WaterFilter(this.boats);
     this.sky = new Sky();
     this.groundWeather = new GroundWeather();
     this.snowOnThings = new SnowOnThings();
@@ -232,6 +254,7 @@ export class World {
     // Before the scenery loop, which asks each cell whether it carries a door.
     this.doors.load(data.doors, data.width);
     const strips = [];
+    this.banked = false;
     for (let y = 0; y < data.height; y++) for (let x = 0; x < data.width; x++) {
       const cell = data.cells[y * data.width + x];
       for (const layer of [1, 2]) {
@@ -249,23 +272,24 @@ export class World {
           bounds.width = right - bounds.x; bounds.height = bottom - bounds.y;
         }
         const object = { key: `${layer}:${x},${y}`, library, index, x, y, cell, layer, animation,
-          z: y * 32 + 31, bounds, shore: layer === 2 && isShore(library, index), door: layer === 2 ? this.doors.at(x, y) : null };
+          z: y * 32 + 31, bounds, shore: layer === 2 && isShore(library, index), bank: isBank(library, index), door: layer === 2 ? this.doors.at(x, y) : null };
         this.scenery.add(object);
+        this.banked ||= object.shore && object.bank;
         if (layer === 2 && treeStrip(library, index)) strips.push(object);
       }
     }
-    if (strips.length) await this.loadTrees();
+    if (strips.length) await this.loadTrees(strips);
     if (this.mapToken !== token) return false;
     for (const found of this.treeArt ? findTrees(strips) : []) {
       const tree = plantTree(found), art = this.treeArt[tree.art];
-      if (!art) continue;
+      if (!art || !this.treeTextures.has(tree.art)) continue;
       for (const strip of found.strips) strip.classic = true;
       const place = ([x, y, width, height]) => ({ x: tree.x + x * tree.size, y: tree.y + y * tree.size,
         width: width * tree.size, height: height * tree.size });
       tree.crown = place(art.tree);
       tree.shadow = place(art.shadow);
       const left = Math.min(tree.crown.x, tree.shadow.x), top = Math.min(tree.crown.y, tree.shadow.y);
-      this.scenery.add({ key: `tree:${found.x},${found.y}`, tree, z: tree.y, bounds: { x: left, y: top,
+      this.scenery.add({ key: `tree:${found.kind.name}:${found.x},${found.y}`, tree, z: tree.y, bounds: { x: left, y: top,
         width: Math.max(tree.crown.x + tree.crown.width, tree.shadow.x + tree.shadow.width) - left,
         height: Math.max(tree.crown.y + tree.crown.height, tree.shadow.y + tree.shadow.height) - top } });
     }
@@ -277,7 +301,9 @@ export class World {
           this.grid.setWalkableAt(x, y, false);
     this.landGrid = this.grid;
     this.water = waterCells(data);
+    this.boats.boats.clear();
     if (this.water) {
+      this.boats.load();
       this.seaGrid = new PF.Grid(data.width, data.height);
       for (let i = 0; i < this.water.length; i++)
         if (!this.water[i]) this.seaGrid.setWalkableAt(i % data.width, Math.floor(i / data.width), false);
@@ -288,6 +314,13 @@ export class World {
   afloat(entity = this.user) {
     const at = entity?.Location;
     return !!at && !!this.water && at.X >= 0 && at.X < this.map.width && this.water[at.Y * this.map.width + at.X] === 1;
+  }
+  /// <summary>Where someone is on screen, in cells. A boat runs on and comes round slowly.</summary>
+  placeOf(entity, now) {
+    const position = motionPosition(entity, now);
+    if ((entity !== this.user && entity.kind !== "player") || !this.afloat(entity)) return position;
+    const boat = this.boats.sail(entity.ObjectID, position, entity.Direction || 0, now);
+    return { X: boat.x, Y: boat.y, moving: position.moving, boat };
   }
   // A boat goes where walkers cannot, and the other way round.
   chart() { this.grid = this.afloat() ? this.seaGrid : this.landGrid; }
@@ -577,6 +610,38 @@ export class World {
         });
     }
   }
+  /// <summary>Notes that a tile came or changed, if it lies on the painted ground.</summary>
+  groundChanged(layer, x, y, height = 64) {
+    const at = this.paintedAt;
+    if (at && (layer.parent === this.floor || layer.parent === this.openGround) &&
+        x < at.right && x + 96 > at.left && y < at.bottom && y + Math.max(64, height) > at.top)
+      at.stale = true;
+  }
+  paintGround(scale, now) {
+    const { width, height } = this.app.screen, { x, y } = this.floor, dpr = this.app.renderer.resolution;
+    const margin = Math.round(96 * scale * dpr) / dpr;
+    const wide = width + margin * 2, high = height + margin * 2;
+    const at = this.paintedAt;
+    // While tiles are still arriving, a few at a time.
+    if (!at || at.map !== this.map || at.scale !== scale || at.wide !== wide || at.high !== high ||
+      Math.abs(x - at.x) > margin || Math.abs(y - at.y) > margin || (at.stale && now - at.time > 80)) {
+      if (this.groundPicture?.width !== wide || this.groundPicture?.height !== high) {
+        this.groundPicture?.destroy(true);
+        this.groundPicture = RenderTexture.create({ width: wide, height: high, resolution: dpr });
+        this.painted.texture = this.groundPicture;
+      }
+      const left = -(x + margin) / scale, top = -(y + margin) / scale;
+      Object.assign(this.paving.filterArea, { x: left, y: top, width: wide / scale, height: high / scale });
+      for (const filter of Object.values(this.groundFilters)) filter.move(x + margin, y + margin, scale);
+      this.groundFilters.open.mark(this.app.renderer, this.banked && this.banks, x + margin, y + margin, scale, wide, high);
+      this.floor.position.set(x + margin, y + margin);
+      this.app.renderer.render({ container: this.floorScene, target: this.groundPicture, clearColor: [0, 0, 0, 0] });
+      this.floor.position.set(x, y);
+      this.paintedAt = { map: this.map, scale, wide, high, x, y, time: now, stale: false,
+        left, top, right: left + wide / scale, bottom: top + high / scale };
+    }
+    this.painted.position.set(x - this.paintedAt.x - margin, y - this.paintedAt.y - margin);
+  }
   sprite(key, library, index, x, y, z, layer, offset = false, up = false) {
     const manifest = this.manifest(library);
     let frame = manifest?.frames[index];
@@ -588,8 +653,10 @@ export class World {
       sprite = new Sprite(texture);
       layer.addChild(sprite);
       this.nodes.set(key, sprite);
+      this.groundChanged(layer, x, y, frame.height);
     }
     if (texture) {
+      if (sprite.texture !== texture) this.groundChanged(layer, x, y, frame.height);
       sprite.texture = texture;
       sprite.assetFrame = frame;
       sprite.assetIndex = index;
@@ -606,22 +673,23 @@ export class World {
     sprite.seen = this.tick;
     return sprite;
   }
-  /// <summary>The new trees' pictures. Without them the classic strips are drawn as ever.</summary>
-  loadTrees() {
-    return this.treeLoad ??= (async () => {
-      try {
-        const art = await (await fetch("trees/trees.json")).json();
-        this.treeTextures = new Map();
-        await Promise.all(Object.keys(art).flatMap((name) => [name, `${name}-shadow`]).map(async (name) => {
+  /// <summary>Gets the new pictures of the kinds of tree among these strips. A kind without them is drawn as ever.</summary>
+  async loadTrees(strips) {
+    try {
+      this.treeArt ??= await (await fetch("trees/trees.json")).json();
+      this.treeTextures ??= new Map();
+      const kinds = new Set(strips.map(({ library, index }) => treeStrip(library, index).kind.name));
+      await Promise.all(Object.keys(this.treeArt).filter((name) => kinds.has(name.split("-")[0]) && !this.treeTextures.has(name))
+        .map(async (name) => {
           // Mipmaps keep a small tree from shimmering. Blending two of them would soften a large one.
-          this.treeTextures.set(name, await Assets.load({ src: `trees/${name}.webp`, data: { autoGenerateMipmaps: true, mipmapFilter: "nearest" } }));
+          const [crown, shadow] = await Promise.all([name, `${name}-shadow`].map((file) =>
+            Assets.load({ src: `trees/${file}.webp`, data: { autoGenerateMipmaps: true, mipmapFilter: "nearest" } })));
+          this.treeTextures.set(`${name}-shadow`, shadow);
+          this.treeTextures.set(name, crown);
         }));
-        this.treeArt = art;
-      } catch (error) {
-        console.warn("trees", error);
-        this.treeLoad = null;
-      }
-    })();
+    } catch (error) {
+      console.warn("trees", error); // tried again on the next map
+    }
   }
   drawTree({ key, tree, z }) {
     let shadow = this.nodes.get(`${key}:shadow`);
@@ -679,14 +747,13 @@ export class World {
   // this off ActionFeed and CurrentAction (MonsterObject.cs:471); the browser keeps
   // one timestamp per action instead of a queue.
   // The far side goes under whoever is aboard and the near side over their legs.
-  drawBoat(entity, x, y, depth) {
-    const direction = entity.Direction || 0;
-    for (const [side, draw, lift] of [["back", drawBoatBack, -0.4], ["front", drawBoatFront, 0.4]]) {
+  drawBoat(entity, boat, depth) {
+    if (!this.boats.art) return;
+    for (const [side, lift] of [["back", -0.4], ["front", 0.4]]) {
       const key = `entity:boat-${side}:${entity.ObjectID}`;
       let g = this.nodes.get(key);
-      if (!g) { g = new Graphics(); this.objects.addChild(g); this.nodes.set(key, g); }
-      if (g.boatDirection !== direction) { g.clear(); draw(g, direction); g.boatDirection = direction; }
-      g.position.set(x, y);
+      if (!g) { g = new Sprite(); this.objects.addChild(g); this.nodes.set(key, g); }
+      this.boats.show(g, boat, side);
       g.zIndex = depth + lift;
       g.visible = true;
       g.seen = this.tick;
@@ -766,7 +833,7 @@ export class World {
     const now = performance.now();
     this.tick = (this.tick || 0) + 1;
     const u = this.user;
-    const { X: ux, Y: uy } = motionPosition(u, now);
+    const { X: ux, Y: uy } = this.placeOf(u, now);
     const scale = worldScale(this.app.screen.width, this.app.screen.height);
     this.floor.scale.set(scale);
     this.objects.scale.set(scale);
@@ -782,6 +849,8 @@ export class World {
     this.shade.scale.set(scale);
     this.shore.scale.set(scale);
     this.shore.position.copyFrom(this.floor.position);
+    this.moving.scale.set(scale);
+    this.moving.position.copyFrom(this.floor.position);
     let wet = false;
     this.shade.position.copyFrom(this.floor.position);
     this.overlay.scale.set(scale);
@@ -832,14 +901,14 @@ export class World {
             px,
             py,
             0,
-            this.floor,
+            goesWithOpenGround(this.map.libraries[c[0]], c[1]) ? this.openTiles : this.paving,
           );
         }
         const tileIndex = tileAnimationFrame(c, now);
         if (tileIndex >= 0) {
           const library = this.map.libraries[190];
           this.sprite(`tile-animation:${x},${y}`, library, tileIndex, px, py + 32,
-            py + 30, this.floor, false, true);
+            py + 30, this.moving, false, true);
         }
         for (let layer = 1; layer <= 2; layer++) {
           const lib = this.map.libraries[c[layer * 2]],
@@ -857,7 +926,7 @@ export class World {
             px,
             ground ? py : py + 32,
             py + 31,
-            ground ? this.floor : this.objects,
+            !ground ? this.objects : isBank(lib, index) ? this.bankTiles : goesWithOpenGround(lib, index) ? this.openTiles : this.laid,
             false,
             !ground,
           );
@@ -877,17 +946,34 @@ export class World {
       const frame = this.manifests.get(object.library)?.frames[index];
       if (!frame) continue;
       const position = mapPlacement(object.cell, object.layer, index, frame, object.x, object.y);
-      const shore = object.shore && !this.classicScenery;
+      const bank = object.bank && this.dressed;
+      const shore = (object.shore || object.bank) && !this.classicScenery;
       wet ||= shore;
-      this.sprite(object.key, object.library, index, position.x, position.y, object.z, shore ? this.shore : this.objects);
+      const layer = bank ? this.banks : shore ? this.shore : this.objects;
+      this.sprite(object.key, object.library, index, position.x, position.y, object.z, layer);
       const sprite = this.nodes.get(object.key);
-      const layer = shore ? this.shore : this.objects;
-      if (sprite && sprite.parent !== layer) layer.addChild(sprite); // the player changed the scenery's style
+      if (sprite && sprite.parent !== layer) { // the player changed the scenery's style
+        layer.addChild(sprite);
+        this.groundChanged(layer, position.x, position.y, frame.height);
+      }
       if (sprite) sprite.blendMode = object.animation.blend ? "add" : "normal";
       if (snowy && !shore && !object.animation.blend) this.snowOn(object.key);
     }
+    const dressed = !!this.groundFilters && !this.classicScenery;
+    if (dressed !== this.dressed) {
+      this.dressed = dressed;
+      (dressed ? this.floorScene : this.ground).addChildAt(this.floor, 0);
+      this.painted.visible = dressed;
+      this.paintedAt = null;
+      this.paving.filters = dressed ? [this.groundFilters.paving] : [];
+      this.openGround.filters = dressed ? [this.groundFilters.open] : [];
+    }
+    if (dressed) this.paintGround(scale, now);
     const flowing = wet && !this.classicScenery;
-    if (flowing) this.waterFilter.move(this.floor.x, this.floor.y, scale, now);
+    if (flowing) {
+      this.waterFilter.move(this.floor.x, this.floor.y, scale, now);
+      this.waterFilter.boats(this.app.screen, this.boats.paint(this.app.renderer, this.app.screen, this.floor.x, this.floor.y, scale, now));
+    }
     this.sky.step(now);
     const { onGround, inAir } = this.sky;
     if (onGround) this.groundWeather.move(this.sky, this.floor.x, this.floor.y, scale, now);
@@ -908,14 +994,14 @@ export class World {
         e.Hidden
       )
         continue;
-      const position = motionPosition(e, now);
+      const position = this.placeOf(e, now);
       const manual = manualDrawOffset(e);
       const px = position.X * 48, py = position.Y * 32;
-      const afloat = e.kind === "player" && this.afloat(e);
-      const x = px + manual.x, y = py + manual.y + (afloat ? swell(now, e.ObjectID) : 0);
+      const { boat } = position, afloat = !!boat;
+      const x = px + manual.x, y = py + manual.y + (afloat ? Boats.lift(boat) : 0);
       let depth = entityDepth(py, e);
       if (e.kind === "item") depth = itemDepth(depth, { x: x + 24, y: y + 16 }, corpses);
-      const direction = e.Direction || 0;
+      const direction = afloat ? headingOf(boat.bearing, 8) : e.Direction || 0;
       // A transformed player is a different body entirely, with no gender offset of its
       // own (PlayerObject.cs:310-358).
       const transform = transformLayer(e);
@@ -976,7 +1062,7 @@ export class World {
           x, y, depth - 0.3, this.objects, true);
         if (mount) mount.tint = poisonTint(e.Poison);
       }
-      if (afloat) this.drawBoat(e, x + 24, y + 16, depth);
+      if (afloat) this.drawBoat(e, boat, depth);
       if (e.kind === "player" && !e.Dead && !afloat) {
         const key = `shadow:${e.ObjectID}`;
         let shadow = this.nodes.get(key);
@@ -1196,7 +1282,7 @@ export class World {
       const elapsed = now - effect.started - effect.delay;
       if (elapsed < 0) continue; // Effect.Draw returns while CMain.Time < Start
       const target = effect.targetID === u.ObjectID ? u : this.entities.get(effect.targetID);
-      const point = target ? motionPosition(target, now) : effect.location;
+      const point = target ? this.placeOf(target, now) : effect.location;
       const step = Math.floor(elapsed / (duration / count));
       const index = start + (effect.until > 0 ? step % count : Math.min(count - 1, step));
       // Effect.Blend defaults to true and Effect.Draw calls DrawBlend
@@ -1221,7 +1307,7 @@ export class World {
     for (const missile of this.missiles) {
       if (now < missile.started) continue;
       const target = missile.targetID === u.ObjectID ? u : this.entities.get(missile.targetID);
-      const destination = target ? motionPosition(target, now) : missile.destination;
+      const destination = target ? this.placeOf(target, now) : missile.destination;
       const progress = Math.min(1, (now - missile.started) / missile.duration);
       const x = (missile.source.X + (destination.X - missile.source.X) * progress) * 48;
       const y = (missile.source.Y + (destination.Y - missile.source.Y) * progress) * 32;
@@ -1289,7 +1375,7 @@ export class World {
     this.lightDark.rect(0, 0, width, height).fill(darknessColour(setting, this.mapDarkLight));
     let used = 0;
     for (const { entity, size, colour } of lightsFor(actors, user)) {
-      const position = motionPosition(entity, now);
+      const position = this.placeOf(entity, now);
       const key = used++;
       let sprite = this.lightNodes?.[key];
       if (!sprite) {

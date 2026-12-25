@@ -5,7 +5,7 @@
 Branches come from space colonization (Runions et al. 2007): points are scattered through the
 crown, and the tree keeps growing towards those that are nearest until it has used them up.
 Leaves are real geometry. One unit is one map cell, 48 pixels wide and 32 high, so the camera
-looks down at asin(32/48). Every tree gives two images at twice the game's size, both with the
+looks down at asin(32/48). Every tree gives two images at three times the game's size, both with the
 foot of the trunk at the same place: NAME-SEED.png and NAME-SEED-shadow.png.
 """
 
@@ -22,12 +22,55 @@ PIXELS = 144  # a cell across: three to one of the game's, as a Retina screen sh
 PITCH = math.asin(32 / 48)
 SUN = (0.42, 0.20)               # how far a shadow falls right and away, per unit of height
 
-# height and spread in cells; `lobes` clumps of foliage; `low` is where the crown starts.
+# height and spread in cells; `lobes` clumps of foliage; `low` is where the crown starts. Leaves grow
+# one by one, or `sprig` of them fanned out from a point; `slim` is their width against the maple's.
+# `apart` keeps the clumps from each other, and `loose` is how far leaves stray from their twigs: low
+# and high make one ragged crown of them, the other way round they are separate balls.
 SPECIES = {
     "maple": dict(height=10.2, spread=4.5, low=0.29, lobes=27, lobe=1.2, trunk=0.25, leaf=0.135,
                   leaves=90000, top=0.75, colours=[(0.165, 0.265, 0.018), (0.33, 0.41, 0.028), (0.065, 0.150, 0.014)],
                   bark=(0.158, 0.106, 0.050)),
+    # Classic strips from 1360: a weeping tree, grey-green, its narrow leaves hanging in curtains.
+    "ash": dict(height=6.6, spread=3.2, low=0.30, lobes=36, lobe=0.62, trunk=0.13, leaf=0.215, slim=0.30, shape="dome",
+                apart=0.48, loose=0.12, droop=2.6, weep=1.1, leaves=38000, top=0.8, bark=(0.175, 0.140, 0.095),
+                colours=[(0.190, 0.360, 0.040), (0.480, 0.700, 0.130), (0.050, 0.120, 0.014)]),
+    # From 1368: an umbrella of small dark leaves over bare limbs.
+    "elm": dict(height=6.5, spread=3.3, low=0.43, lobes=48, lobe=0.62, trunk=0.14, leaf=0.095, shape="umbrella",
+                apart=0.42, loose=0.17, leaves=80000, top=1.0, bark=(0.120, 0.082, 0.048),
+                colours=[(0.075, 0.250, 0.022), (0.230, 0.520, 0.050), (0.016, 0.075, 0.007)]),
+    # From 1386: a cone of big yellow-green stars.
+    "gum": dict(height=9.8, spread=3.7, low=0.22, lobes=46, lobe=0.74, trunk=0.18, leaf=0.235, sprig=5, slim=0.46, shape="cone",
+                apart=0.53, loose=0.18, leaves=42000, top=0.3, bark=(0.130, 0.100, 0.065),
+                colours=[(0.170, 0.345, 0.008), (0.620, 0.720, 0.018), (0.034, 0.105, 0.004)]),
+    # From 1395: a young tree on a thin stem.
+    "sapling": dict(height=4.7, spread=1.75, low=0.38, lobes=15, lobe=0.48, trunk=0.055, leaf=0.135, sprig=6, slim=0.50,
+                    apart=0.52, loose=0.13, leaves=9000, top=0.8, bark=(0.135, 0.095, 0.050),
+                    colours=[(0.070, 0.400, 0.014), (0.240, 0.800, 0.040), (0.012, 0.110, 0.004)]),
+    # From 1401: a tall dense dome of fine whorls, every one pale at the tips.
+    "chestnut": dict(height=10.7, spread=4.2, low=0.22, lobes=60, lobe=0.90, trunk=0.23, leaf=0.150, sprig=11, slim=0.27, shape="dome",
+                     apart=0.46, loose=0.20, leaves=170000, top=0.85, bark=(0.150, 0.115, 0.065), tips=0.55,
+                     colours=[(0.150, 0.330, 0.035), (0.560, 0.760, 0.200), (0.030, 0.090, 0.006)]),
+    # From 1412: far wider than high, with its great limbs in sight and its leaves in flat layers.
+    "oak": dict(height=9.4, spread=6.5, low=0.27, lobes=120, lobe=0.88, trunk=0.36, leaf=0.130, sprig=3, slim=0.80, shape="umbrella",
+                apart=0.47, loose=0.2, flat=0.6, leaves=170000, top=0.85, bark=(0.235, 0.165, 0.092),
+                colours=[(0.095, 0.270, 0.060), (0.250, 0.520, 0.150), (0.022, 0.085, 0.020)]),
 }
+
+
+def varied(rng, spec):
+    """One tree of a kind: taller or broader, leaning, heavier on one side, thinner or fuller."""
+    tall = rng.uniform(-1, 1)
+    spec = dict(spec)
+    spec["height"] *= 1 + 0.14 * tall
+    spec["spread"] *= 1 - 0.16 * tall + rng.uniform(-0.05, 0.05)
+    spec["low"] = min(0.6, spec["low"] * rng.uniform(0.8, 1.3))
+    full = rng.uniform(0.80, 1.12)
+    spec["lobes"], spec["leaves"] = round(spec["lobes"] * full), round(spec["leaves"] * full)
+    spec["aside"] = rng.normal(0, 0.14, 2) * spec["spread"]
+    # Greener or yellower, darker or paler.
+    shift = np.array([1 + rng.uniform(-0.20, 0.28), 1.0, 1 + rng.uniform(-0.2, 0.3)]) * rng.uniform(0.86, 1.14)
+    spec["colours"] = [tuple(np.array(c) * shift) for c in spec["colours"]]
+    return spec
 
 
 def crown(rng, spec):
@@ -38,12 +81,15 @@ def crown(rng, spec):
     while len(centres) < spec["lobes"] and tries < 4000:
         tries += 1
         t = rng.random()                                   # 0 at the crown's foot, 1 at the top
-        reach = spec["spread"] * (math.sin(math.pi * min(1, 0.18 + t * 0.82)) ** 0.7) * (1 - t * (1 - spec["top"]) * 0.9)
+        shape = {"cone": (1 - t) ** 0.8 * 0.96 + 0.07, "dome": math.sqrt(max(0, 1 - t ** 2.6)) * (0.80 + 0.20 * min(1, t * 4)),
+                 "umbrella": 0.50 + 0.50 * math.sin(math.pi * min(1, 0.12 + t * 0.78))}.get(spec.get("shape"))
+        reach = spec["spread"] * (shape or (math.sin(math.pi * min(1, 0.18 + t * 0.82)) ** 0.7) * (1 - t * (1 - spec["top"]) * 0.9))
         angle, r = rng.uniform(0, 2 * math.pi), reach * math.sqrt(rng.uniform(0.15, 1)) - spec["lobe"] * 0.55
         size = spec["lobe"] * rng.uniform(0.7, 1.15) * (1 - 0.3 * t)
         z = height * (low + (0.93 - low) * t)
         c = np.array([math.cos(angle) * max(0, r), math.sin(angle) * max(0, r), z])
-        if any(np.linalg.norm((c - o) * (1, 1, 1.15)) < 0.62 * (size + s) for o, s in zip(centres, radii)):
+        c[:2] += spec.get("aside", np.zeros(2)) * t
+        if any(np.linalg.norm((c - o) * (1, 1, 1.15)) < spec.get("apart", 0.62) * (size + s) for o, s in zip(centres, radii)):
             continue
         centres.append(c)
         radii.append(size)
@@ -57,7 +103,7 @@ def colonize(rng, spec, centres, radii):
         n = int(150 * r ** 2)
         d = rng.normal(size=(n, 3))
         d /= np.linalg.norm(d, axis=1)[:, None]
-        points.append(c + d * (r * rng.random(n) ** (1 / 2.4))[:, None] * (1, 1, 0.8))
+        points.append(c + d * (r * rng.random(n) ** (1 / 2.4))[:, None] * (1, 1, spec.get("flat", 0.8)))
     points = np.concatenate(points)
     step, kill, sight = 0.16, 0.34, 3.2
     nodes, parents = [np.zeros(3)], [-1]
@@ -241,21 +287,36 @@ def wood(nodes, parents, radius, bole, material):
 
 
 def leaves(rng, spec, nodes, radius, centres, radii, material):
-    twigs = nodes[(radius < 0.022) & (nodes[:, 2] > spec["height"] * spec["low"] * 0.7)]
+    twigs = nodes[(radius < max(0.022, radius.min() * 1.7)) & (nodes[:, 2] > spec["height"] * spec["low"] * 0.7)]
     n = spec["leaves"]
-    at = twigs[rng.integers(0, len(twigs), n)] + rng.normal(0, 0.13, (n, 3))
+    sprig = spec.get("sprig", 1)
+    n -= n % sprig
+    fan = lambda a: np.repeat(a, sprig, 0)                            # one of something for each leaf of a sprig
+    at = fan(twigs[rng.integers(0, len(twigs), n // sprig)] + rng.normal(0, spec.get("loose", 0.13), (n // sprig, 3)))
+    if "weep" in spec:                                                # strings of leaves under the outer twigs
+        far = np.linalg.norm(at[:, :2], axis=1) / spec["spread"]
+        at[:, 2] = np.maximum(at[:, 2] - spec["weep"] * rng.random(n) ** 1.3 * np.clip(far * 1.5, 0.15, 1), 0.25)
+        # Leaves of one string hang under each other.
+        at[:, :2] = np.round(at[:, :2] / 0.16) * 0.16 + rng.normal(0, 0.028, (n, 2))
     # Which clump each belongs to, for the way it faces and for its shade.
     nearest = np.argmin(np.stack([np.linalg.norm(at - c, axis=1) / r for c, r in zip(centres, radii)]), axis=0)
     out = at - centres[nearest]
     depth = np.linalg.norm(out, axis=1) / radii[nearest]
     out /= np.linalg.norm(out, axis=1)[:, None] + 1e-9
-    normal = out * 0.75 + (0, 0, 0.75) + rng.normal(0, 0.42, (n, 3))
+    normal = out * 0.75 + (0, 0, 0.75) + fan(rng.normal(0, 0.42, (n // sprig, 3)))
     normal /= np.linalg.norm(normal, axis=1)[:, None]
-    along = np.cross(normal, rng.normal(size=(n, 3)))
-    along += (0, 0, -0.35)                                            # tips hang
+    along = np.cross(normal, fan(rng.normal(size=(n // sprig, 3))))
+    if sprig > 1:
+        along /= np.linalg.norm(along, axis=1)[:, None]
+        turn = (np.tile(np.arange(sprig), n // sprig) * 2 * math.pi / sprig + rng.normal(0, 0.22, n))[:, None]
+        along = along * np.cos(turn) + np.cross(normal, along) * np.sin(turn) + normal * rng.uniform(0.1, 0.6, n)[:, None]
+    along += (0, 0, -spec.get("droop", 0.35))                                            # tips hang
     along -= normal * (along * normal).sum(1)[:, None]
     along /= np.linalg.norm(along, axis=1)[:, None]
     side = np.cross(normal, along)
+    if sprig > 1:
+        normal = np.cross(along, side)
+    side = side * spec.get("slim", 1)
     size = spec["leaf"] * rng.uniform(0.65, 1.25, n)[:, None]
     # A pointed leaf folded along its rib: stem, two shoulders a side, tip.
     shape = [(0, 0, 0), (0.35, 0.36, 0.10), (0.68, 0.27, 0.07), (1, 0, -0.10), (0.68, -0.27, 0.07), (0.35, -0.36, 0.10)]
@@ -266,7 +327,11 @@ def leaves(rng, spec, nodes, radius, centres, radii, material):
     mix = np.clip(rng.normal(0.22, 0.28, n) + 0.25 * (depth - 0.7) + rng.normal(0, 0.13, len(centres))[nearest], 0, 1)[:, None]
     colour = np.where(mix > 0.5, main + (light - main) * (mix * 2 - 1), dark + (main - dark) * mix * 2)
     colour = colour * rng.uniform(0.8, 1.2, n)[:, None]
-    return surface("leaves", verts, faces, 4, np.repeat(np.c_[colour, np.ones(n)], 6, 0), material)
+    corners = np.repeat(np.c_[colour, np.ones(n)], 6, 0)
+    if "tips" in spec:                                                # paler towards the point
+        reach = np.tile([a for a, _, _ in shape], n)[:, None]
+        corners[:, :3] += (np.repeat(light * 0.9 * (0.6 + mix), 6, 0) - corners[:, :3]) * reach ** 2 * spec["tips"]
+    return surface("leaves", verts, faces, 4, corners, material)
 
 
 def materials(spec):
@@ -363,10 +428,11 @@ def stage(spec, samples):
     return dict(width=width, height=height, footX=round(left * PIXELS), footY=height - round(below * PIXELS))
 
 
-def build(name, seed, out, samples):
+def build(name, seed, out, samples, draft=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.preferences.addon_enable(module="cycles")
-    spec, rng = SPECIES[name], np.random.default_rng(seed)
+    rng = np.random.default_rng(seed)
+    spec = varied(np.random.default_rng(seed + 300), SPECIES[name])
     centres, radii = crown(rng, spec)
     nodes, parents = colonize(rng, spec, centres, radii)
     radius, children = thickness(spec, nodes, parents)
@@ -378,7 +444,11 @@ def build(name, seed, out, samples):
     place = stage(spec, samples)
     scene = bpy.context.scene
     scene.render.filepath = str(out / f"{name}-{seed}.png")
+    if draft:
+        scene.render.resolution_percentage, scene.cycles.samples, scene.cycles.use_denoising = 50, 24, True
     bpy.ops.render.render(write_still=True)
+    if draft:
+        return place
 
     bpy.ops.mesh.primitive_plane_add(size=80)
     bpy.context.object.is_shadow_catcher = True
@@ -399,13 +469,14 @@ def main():
     parser.add_argument("--only")
     parser.add_argument("--seeds", default="1,2,3")
     parser.add_argument("--samples", type=int, default=160)
+    parser.add_argument("--draft", action="store_true", help="half the size, a few samples, no shadow")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     places = {}
-    for name in [args.only] if args.only else SPECIES:
+    for name in args.only.split(",") if args.only else SPECIES:
         for seed in map(int, args.seeds.split(",")):
-            places[f"{name}-{seed}"] = build(name, seed, out, args.samples)
+            places[f"{name}-{seed}"] = build(name, seed, out, args.samples, args.draft)
     known = json.loads((out / "trees.json").read_text()) if (out / "trees.json").exists() else {}
     (out / "trees.json").write_text(json.dumps(known | places, indent=1))
 

@@ -8,8 +8,15 @@ const LIBRARY = "Map/WemadeMir2/Objects";
 
 // `offsets`: how many rows each strip stands below the middle one, on nearly every copy.
 // `foot`: the trunk's foot, in pixels from the top left corner of the middle strip's cell.
+// `variants`: the pictures there are, by the seeds they grew from.
 export const KINDS = [
-  { name: "maple", first: 1376, offsets: [-3, 0, 0, 0, 0, 0, -1, -1, -1], foot: [8, -139], variants: 3 },
+  { name: "maple", first: 1376, offsets: [-3, 0, 0, 0, 0, 0, -1, -1, -1], foot: [8, -139], variants: [1, 2, 3, 4, 5] },
+  { name: "ash", first: 1360, offsets: [-3, 0, 1, 0, 0, -1, -1], foot: [11, -158], variants: [1, 2, 3, 4] },
+  { name: "elm", first: 1368, offsets: [0, 0, 0, 0, 1, 0, -1], foot: [23, -117], variants: [1, 2, 3, 4] },
+  { name: "gum", first: 1386, offsets: [-2, -1, -1, 0, 0, 0, -1, -2], foot: [-20, -174], variants: [1, 2, 4, 5] },
+  { name: "sapling", first: 1395, offsets: [-1, 0, 0, 0, -1], foot: [12, -98], variants: [1, 2, 3, 4] },
+  { name: "chestnut", first: 1401, offsets: [-2, -2, -1, -1, 0, -1, -2, -2, -2, -3], foot: [-22, -188], variants: [1, 2, 3, 4] },
+  { name: "oak", first: 1412, offsets: [-1, 0, 0, 0, -1, -1, 0, -1, -1, 0, -2, -1, -1, -8], foot: [-38, -162], variants: [1, 2, 3, 4] },
 ];
 
 const ART = new Map();
@@ -52,13 +59,13 @@ export function findTrees(strips) {
 
 /// <summary>A found tree's picture, place, size and shade.</summary>
 export function plantTree({ kind, x, y }) {
-  const size = 0.92 + chance(x, y, 1) * 0.2, shade = 0.88 + chance(x, y, 2) * 0.12;
-  const level = Math.round(shade * 255);
-  // Some trees are a little yellower than others.
-  const blue = Math.round(level * (0.86 + chance(x, y, 3) * 0.14));
+  const size = 0.86 + chance(x, y, 1) * 0.28, level = 255 * (0.84 + chance(x, y, 2) * 0.16);
+  // Some trees are a little yellower or bluer than others: a tint can only take colour away.
+  const lean = chance(x, y, 3) * 2 - 1;
+  const red = Math.round(level * (1 - 0.18 * Math.max(0, -lean))), blue = Math.round(level * (1 - 0.30 * Math.max(0, lean)));
   return {
-    art: `${kind.name}-${1 + Math.floor(chance(x, y) * kind.variants)}`,
+    art: `${kind.name}-${kind.variants[Math.floor(chance(x, y) * kind.variants.length)]}`,
     x: x * 48 + kind.foot[0], y: y * 32 + kind.foot[1], size,
-    tint: (level << 16) | (level << 8) | blue,
+    tint: (red << 16) | (Math.round(level) << 8) | blue,
   };
 }

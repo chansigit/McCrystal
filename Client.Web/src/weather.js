@@ -110,13 +110,18 @@ void main() {
   float water = smoothstep(0.08, 0.17, color.b - color.r);
   // Wet earth is darker, as is everything that stands on it (wetTint), and shines where the rain stands in it.
   float wet = uGround.y * (1.0 - water);
-  float grey = dot(color.rgb, vec3(0.3, 0.59, 0.11));
-  color.rgb = mix(color.rgb, color.rgb * vec3(0.76, 0.78, 0.82), wet);
-  float pool = smoothstep(0.60, 0.72, noise(p * 0.011) * 0.7 + noise(p * 0.037 + 5.0) * 0.3) * wet;
-  color.rgb = mix(color.rgb, color.rgb * 0.55 + vec3(0.17, 0.21, 0.25), pool * 0.62);
-  float splash = drops(p / 34.0, uGround.x) + drops(p / 27.0 + 13.7, uGround.x * 0.8);
-  color.rgb += vec3(0.75, 0.84, 0.92) * splash * (0.16 + 0.22 * max(pool, water)) * step(0.001, uGround.x);
-  color.rgb = snowed(color.rgb, p, uGround.z, water);
+  // Each part is worked out only where it shows: all of them at once are too much for a large window.
+  float pool = 0.0;
+  if (wet > 0.0) {
+    color.rgb = mix(color.rgb, color.rgb * vec3(0.76, 0.78, 0.82), wet);
+    pool = smoothstep(0.60, 0.72, noise(p * 0.011) * 0.7 + noise(p * 0.037 + 5.0) * 0.3) * wet;
+    color.rgb = mix(color.rgb, color.rgb * 0.55 + vec3(0.17, 0.21, 0.25), pool * 0.62);
+  }
+  if (uGround.x > 0.0) {
+    float splash = drops(p / 34.0, uGround.x) + drops(p / 27.0 + 13.7, uGround.x * 0.8);
+    color.rgb += vec3(0.75, 0.84, 0.92) * splash * (0.16 + 0.22 * max(pool, water)) * step(0.001, uGround.x);
+  }
+  if (uGround.z > 0.0 && water < 1.0) color.rgb = snowed(color.rgb, p, uGround.z, water);
   finalColor = vec4(min(color.rgb, 1.0) * color.a, color.a);
 }`;
 

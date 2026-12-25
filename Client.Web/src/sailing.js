@@ -15,43 +15,68 @@ export function waterCells({ width, height, cells }) {
   return found ? water : null;
 }
 
-// Half the hull from bow to stern, in cells: forward, then sideways.
-const HALF = [[1.45, 0], [1.05, 0.27], [0.45, 0.42], [-0.35, 0.44], [-0.95, 0.36], [-1.2, 0.2]];
-const HULL = [...HALF, ...HALF.slice(1).reverse().map(([u, v]) => [u, -v])];
-/// <summary>The hull's outline on screen around the middle of its cell, facing one of the eight ways.</summary>
-export function hull(direction, scale = 1) {
-  const angle = direction * Math.PI / 4, forward = [Math.sin(angle), -Math.cos(angle)];
-  return HULL.map(([u, v]) => ({
-    x: (forward[0] * u - forward[1] * v) * scale * 48,
-    y: (forward[1] * u + forward[0] * v) * scale * 32,
-  }));
+/// <summary>Moves a boat towards where the server has it. It gathers way, runs on a little and comes round
+/// slowly, where a walker stops and turns at once. Everything is in cells and radians, north being 0.</summary>
+export function glide(boat, target, direction, now) {
+  const bearing = direction * Math.PI / 4;
+  if (!boat || Math.hypot(target.X - boat.x, target.Y - boat.y) > 6 || now - boat.time > 1000)
+    return { x: target.X, y: target.Y, vx: 0, vy: 0, bearing, turn: 0, time: now };
+  // Two springs, each just stiff enough not to swing past.
+  for (let left = Math.min(0.2, (now - boat.time) / 1000); left > 1e-6;) {
+    const step = Math.min(left, 0.01);
+    left -= step;
+    boat.vx += ((target.X - boat.x) * 64 - boat.vx * 16) * step;
+    boat.vy += ((target.Y - boat.y) * 64 - boat.vy * 16) * step;
+    boat.x += boat.vx * step; boat.y += boat.vy * step;
+    const off = Math.atan2(Math.sin(bearing - boat.bearing), Math.cos(bearing - boat.bearing));
+    boat.turn += (off * 30 - boat.turn * 11) * step;
+    boat.bearing += boat.turn * step;
+  }
+  boat.time = now;
+  return boat;
 }
-const RAIL = 9, KEEL = 7; // the rail above the water line and the planks below it, in pixels
-const flat = (points, dy) => points.flatMap(({ x, y }) => [x, y + dy]);
-// The planks of one side of the boat: the far side is drawn before whoever sits in it, the near
-// side after, so the legs are inside.
-function planks(g, points, near) {
-  points.map((a, i) => [a, points[(i + 1) % points.length]])
-    .filter(([a, b]) => (a.y + b.y > 0) === near)
-    .sort((p, q) => p[0].y + p[1].y - q[0].y - q[1].y)
-    .forEach(([a, b]) => {
-      g.poly([a.x, a.y - RAIL, b.x, b.y - RAIL, b.x * 0.9, b.y * 0.9 + KEEL, a.x * 0.9, a.y * 0.9 + KEEL])
-        .fill(near ? 0x6b4423 : 0x3f2813);
-      if (near) g.moveTo(a.x * 0.96, a.y * 0.96).lineTo(b.x * 0.96, b.y * 0.96).stroke({ color: 0x4a2d15, width: 1 });
-      g.moveTo(a.x, a.y - RAIL).lineTo(b.x, b.y - RAIL).stroke({ color: 0xa9764a, width: 3, cap: "round" });
-    });
+/// <summary>The nearest of so many ways round a boat faces.</summary>
+export const headingOf = (bearing, ways) => ((Math.round(bearing / (2 * Math.PI) * ways) % ways) + ways) % ways;
+/// <summary>How far the swell lifts a boat, in pixels, and how far it leans, in radians.</summary>
+export function swell(now, id = 0, turn = 0) {
+  const t = now / 1000 + id * 1.7;
+  return { lift: Math.sin(t * 1.45) * 1.7 + Math.sin(t * 2.3 + 1) * 0.8,
+    lean: Math.sin(t * 1.1 + 0.6) * 0.016 + Math.sin(t * 1.9) * 0.007 + Math.max(-0.05, Math.min(0.05, turn * 0.022)) };
 }
-export function drawBoatBack(g, direction) {
-  const outline = hull(direction);
-  g.poly(flat(hull(direction, 1.12), KEEL)).fill({ color: 0xcfe8f2, alpha: 0.25 }); // foam
-  planks(g, outline, false);
-  g.poly(flat(hull(direction, 0.9), -1)).fill(0x55361b);
-  for (const along of [-0.62, 0.62]) { // thwarts
-    const angle = direction * Math.PI / 4, f = [Math.sin(angle), -Math.cos(angle)];
-    const at = (v) => [(f[0] * along - f[1] * v) * 48, (f[1] * along + f[0] * v) * 32 - 4];
-    g.moveTo(...at(-0.32)).lineTo(...at(0.32)).stroke({ color: 0x8a5d35, width: 5 });
+
+const LIFE = 3.4, APART = 8; // how long a wake lasts, in seconds, and how far apart its marks are, in pixels
+const STERN = -1.6, BOW = 1.75;
+/// <summary>Leaves a mark where a boat has gone and forgets the old ones. A mark knows the way across the wake
+/// and how fast its arms part: a third of the boat's speed, whatever the boat.</summary>
+export function leaveWake(marks, boat, now) {
+  while (marks.length && now - marks[0].time > LIFE * 1000) marks.shift();
+  const speed = Math.hypot(boat.vx * 48, boat.vy * 32);
+  const f = [Math.sin(boat.bearing), -Math.cos(boat.bearing)], last = marks.at(-1);
+  const x = boat.x * 48 + 24, y = boat.y * 32 + 16;
+  if (speed < 14 || (last && Math.hypot(x - last.x, y - last.y) < APART)) return marks;
+  marks.push({ x, y, time: now, speed, sternX: x + f[0] * STERN * 48, sternY: y + f[1] * STERN * 32,
+    bowX: x + f[0] * BOW * 48, bowY: y + f[1] * BOW * 32, acrossX: -f[1], acrossY: f[0] * 32 / 48 });
+  return marks;
+}
+/// <summary>The soft spots a wake is made of: where, how wide, and how much foam (red), swell (green) and shade (blue).</summary>
+export function* wakeSpots(marks, boat, now) {
+  for (const m of marks) {
+    const age = (now - m.time) / 1000, strength = Math.min(1, m.speed / 150);
+    const stay = 1 - age / LIFE;
+    if (stay <= 0) continue;
+    yield { x: m.sternX, y: m.sternY, r: 15 + age * 17, foam: 0.30 * strength * stay ** 1.6 / (1 + age * 0.6), swell: 0.05 * stay, shade: 0 };
+    const out = 7 + age * m.speed * 0.34;
+    for (const side of [-1, 1])
+      yield { x: m.bowX + m.acrossX * side * out, y: m.bowY + m.acrossY * side * out, r: 12 + age * 5,
+        foam: 0.34 * strength * Math.max(0, 1 - age / 2.2), swell: 0.40 * strength * stay, shade: 0 };
+  }
+  // Water laps at the hull even when it lies still, and lies in its shade.
+  const f = [Math.sin(boat.bearing), -Math.cos(boat.bearing)], x = boat.x * 48 + 24, y = boat.y * 32 + 16;
+  for (let i = 0; i <= 8; i++) {
+    const u = STERN + (BOW - STERN) * i / 8, wide = 0.62 * Math.sqrt(Math.max(0.08, 1 - ((u - 0.1) / 2) ** 2));
+    yield { x: x + f[0] * u * 48 + 11, y: y + f[1] * u * 32 - 4, r: 30, foam: 0, swell: 0, shade: 0.22 };
+    for (const side of [-1, 1])
+      yield { x: x + (f[0] * u - f[1] * side * wide) * 48, y: y + (f[1] * u + f[0] * side * wide) * 32, r: 8,
+        foam: 0.26 + 0.10 * Math.sin(now / 420 + i * 1.9 + side), swell: 0.14, shade: 0 };
   }
 }
-export function drawBoatFront(g, direction) { planks(g, hull(direction), true); }
-/// <summary>How far the swell lifts a boat, in pixels.</summary>
-export function swell(now, id = 0) { return Math.round(Math.sin(now / 700 + id) * 1.5); }
