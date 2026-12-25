@@ -182,6 +182,7 @@ namespace Server.MirObjects
         public List<DelayedAction> ActionList = new List<DelayedAction>();
 
         public LinkedListNode<MapObject> Node;
+        // In the list of the thread that processes it: for all but monsters, Envir.OtherObjects.
         public LinkedListNode<MapObject> NodeThreaded;
         public long RevTime;
 
@@ -341,11 +342,15 @@ namespace Server.MirObjects
             if (Node != null)
                 throw new InvalidOperationException("Node is not null, Object already spawned");
 
-            Node = Envir.Objects.AddLast(this);
-            if ((Race == ObjectType.Monster) && Envir.UseMobThreads)
+            // Monsters of two threads can drop or summon something at once.
+            lock (Envir.Objects)
             {
-                SpawnThread = CurrentMap.Thread;
-                NodeThreaded = Envir.MobThreads[SpawnThread].ObjectsList.AddLast(this);
+                Node = Envir.Objects.AddLast(this);
+                if (Envir.UseMobThreads)
+                {
+                    if (Race == ObjectType.Monster) SpawnThread = CurrentMap.Thread;
+                    NodeThreaded = (Race == ObjectType.Monster ? Envir.MobThreads[SpawnThread].ObjectsList : Envir.OtherObjects).AddLast(this);
+                }
             }
 
             OperateTime = Envir.Time + Envir.Random.Next(OperateDelay);
@@ -361,10 +366,11 @@ namespace Server.MirObjects
                 throw new InvalidOperationException("Node is null, Object already Despawned");
             
             Broadcast(new S.ObjectRemove { ObjectID = ObjectID });
-            Envir.Objects.Remove(Node);
-            if (Envir.UseMobThreads && (Race == ObjectType.Monster))
+            lock (Envir.Objects)
             {
-                Envir.MobThreads[SpawnThread].ObjectsList.Remove(NodeThreaded);
+                Envir.Objects.Remove(Node);
+                NodeThreaded?.List?.Remove(NodeThreaded);
+                NodeThreaded = null;
             }
 
             ActionList.Clear();
