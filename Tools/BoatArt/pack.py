@@ -60,4 +60,5 @@ def main():
         "x": -SIDE * 48, "y": -ABOVE * 32, "width": 2 * SIDE * 48, "height": (ABOVE + BELOW) * 32}) + "\n")
 
 
-main()
+if __name__ == "__main__":
+    main()

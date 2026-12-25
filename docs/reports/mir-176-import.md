@@ -7,7 +7,7 @@
 
 读入 386 段，写出 386 张地图，错误 0 条。
 传送点 2400 条已接上，1 条指向未声明的地图（丢弃）。
-出生点 11 个，安全区半径 10（1.76 没有这个字段，本工具给的默认值）。
+出生点 2 个，安全区半径 10（1.76 没有这个字段，本工具给的默认值）。
 地图文件：需要 386，缺 0；`Map/` 里另有 178 个文件没有被 mapinfo.txt 声明，不会进包。
 小地图（MiniMap.txt）：165 条，配上 146 张，剩下 240 张没有小地图图号。
 
@@ -104,7 +104,7 @@
 | 26 | Bracelet | None | None | 1 | 28 | 同名比对 | 皮制手套、坚固手套、钢手镯、小手镯 … |
 | 30 | Torch | None | None | 1 | 24 | 同名比对 | 蜡烛、火把、火炬、荣誉勋章11号 … |
 | 31 | Potion | None | None | 50 | 11 | 同名比对 | 超级金创药、超级魔法药、金创药（小）包、魔法药（小）包 … |
-| 40 | Meat | None | None | 50 | 2 | 同名比对 | 肉、鸡肉 |
+| 40 | Meat | None | None | 1 | 2 | 同名比对 | 肉、鸡肉 |
 | 41 | Nothing | None | None | 50 | 2 | **本工具判断** | 金币1、血剑碎片 |
 | 42 | CraftingMaterial | None | None | 50 | 6 | 同名比对 | 食人树叶、毒蜘蛛牙齿、食人树的果实、蝎子的尾巴 … |
 | 43 | Ore | None | None | 1 | 7 | 同名比对 | 铜矿、铁矿、银矿、金矿 … |
@@ -122,7 +122,7 @@
 
 ## NPC
 
-- merchant.txt 169 行，Npcs.txt 3 行，写出 175 个 NPC、175 个脚本
+- merchant.txt 169 行，Npcs.txt 3 行，写出 177 个 NPC、176 个脚本
 - market_def 共 425 个脚本文件，被引用 169 个，其余 256 个未引用，不进包
 - 商店存货 687 条，收购类别 352 条（Amulet 15、Armour 42、Book 7、Bracelet 30、CraftingMaterial 26、Helmet 16、Meat 7、Necklace 43、Nothing 2、Ore 17、Potion 38、Ring 29、Scroll 28、Torch 1、Weapon 51）
 - 14 个商店没有存货，因为源脚本的 `[goods]` 段本来就是空的——这些 NPC 只收购不出售，靠 `[TYPES]` 工作

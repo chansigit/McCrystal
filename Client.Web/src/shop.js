@@ -1,3 +1,5 @@
+import { attachTip } from "./item-tip.js";
+import { itemIcon } from "./item-icon.js";
 const $ = (id) => document.getElementById(id);
 
 export function shopCost(basePrice, rate, count) {
@@ -49,12 +51,13 @@ export class Shop {
       row.setAttribute("aria-pressed", String(item.UniqueID === this.selected));
       row.disabled = !!this.pending || this.uncertain;
       const image = document.createElement("img"); image.alt = ""; image.draggable = false;
-      if (info) image.src = `/assets/frame?library=Items&index=${info.Image}`;
+      if (info) image.src = itemIcon(info);
       const name = document.createElement("span"); name.textContent = `${info?.Name || "加载中…"}${item.Count > 1 ? ` × ${item.Count}` : ""}`;
       const price = document.createElement("small");
       const cost = shopCost(this.goods.BasePrices?.[item.UniqueID], this.goods.Rate, item.Count || 1);
       price.textContent = cost === null ? "价格未就绪" : `${cost.toLocaleString()} 金币`;
       row.append(image, name, price);
+      attachTip(row, item, info);
       row.onclick = () => { this.selected = item.UniqueID; $("shop-count").value = String(item.Count || 1); this.render(); };
       rows.append(row);
     }

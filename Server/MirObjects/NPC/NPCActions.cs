@@ -17,6 +17,8 @@
     {
         Move,
         Sail,
+        Ride,
+        Recut,
         InstanceMove,
         GiveGold,
         TakeGold,

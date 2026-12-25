@@ -1,3 +1,4 @@
+import { itemIcon } from "./item-icon.js";
 import { attachTip } from "./item-tip.js";
 import { applyGridMove, firstEmptySlot } from "./grid-transfer.js";
 
@@ -183,7 +184,7 @@ export class PlayerTrade {
       const info = this.getInfo(item.ItemIndex);
       const image = document.createElement("img");
       image.alt = ""; image.draggable = false;
-      if (info) image.src = `/assets/frame?library=Items&index=${info.Image}`;
+      if (info) image.src = itemIcon(info);
       button.append(image);
       button.title = `${info?.Name || "加载中…"}${item.Count > 1 ? ` × ${item.Count}` : ""}`;
       // A disabled button gets no pointer events and keeps the plain title.

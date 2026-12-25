@@ -1,7 +1,7 @@
 export const BELT_SIZE = 6;
 export const equipmentNames = ["武器", "衣服", "头盔", "照明", "项链", "左手镯", "右手镯", "左戒指", "右戒指", "护身符", "腰带", "鞋", "宝石", "坐骑"];
 const slotsByType = { 1: [0], 2: [1], 4: [2], 5: [4], 6: [6, 5], 7: [8, 7], 8: [9], 9: [10], 10: [11], 11: [12], 12: [3], 19: [13] };
-export const usableTypes = new Set([13, 17, 20, 21, 27, 36, 37, 38, 40, 42]);
+export const usableTypes = new Set([13, 15, 17, 20, 21, 27, 36, 37, 38, 40, 42]);
 export function equipSlot(info, equipment) {
   const slots = slotsByType[info?.Type];
   if (!slots) return -1;
@@ -21,7 +21,6 @@ export function requirementText(info) {
 // that it did. Read after the refusal, never to block a request: the server decides.
 export function equipRefusal(info, slot, user, { stats = {}, weights = {} } = {}, getInfo = () => null) {
   if (!info || !user) return "";
-  if (info.RequiredGender && !(info.RequiredGender & (1 << user.Gender))) return "性别不符，无法装备";
   if (info.RequiredClass && !(info.RequiredClass & (1 << user.Class))) return "职业不符，无法装备";
   const type = info.RequiredType || 0, name = REQUIREMENTS[type]?.[0], need = info.RequiredAmount || 0;
   const have = type === 0 || type === MAX_LEVEL ? user.Level : Math.trunc(stats[name] || 0);
@@ -32,6 +31,8 @@ export function equipRefusal(info, slot, user, { stats = {}, weights = {} } = {}
   const limit = hand ? stats.HandWeight : stats.WearWeight;
   if (total > limit) return `太重：${hand ? "腕力" : "负重"}上限 ${Math.trunc(limit)}，装上后是 ${total}`;
   if (user.RidingMount && info.Type !== 12) return "骑马时不能更换装备";
+  // Last, for some servers let it pass (FreeDress).
+  if (info.RequiredGender && !(info.RequiredGender & (1 << user.Gender))) return "性别不符，无法装备";
   return "";
 }
 export function canEquipAt(info, slot) { return slotsByType[info?.Type]?.includes(slot) || false; }

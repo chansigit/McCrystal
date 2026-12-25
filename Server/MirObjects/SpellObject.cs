@@ -120,7 +120,7 @@ namespace Server.MirObjects
 
             if ((Spell == Spell.MapLava) || (Spell == Spell.MapLightning)) Value = 0;
         }
-        public void ProcessSpell(MapObject ob)
+        public virtual void ProcessSpell(MapObject ob)
         {
             if (Envir.Time < StartTime) return;
             switch (Spell)

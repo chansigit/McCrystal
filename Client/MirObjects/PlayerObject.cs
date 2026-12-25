@@ -28,7 +28,11 @@ namespace Client.MirObjects
         public ushort Level;
 
         public MLibrary WeaponLibrary1, WeaponEffectLibrary1, WeaponLibrary2, HairLibrary, WingLibrary, MountLibrary;
-        public int Armour, Weapon, WeaponEffect, ArmourOffSet, HairOffSet, WeaponOffSet, WingOffset, MountOffset;
+        private int look;
+        public int Armour { get => look % Globals.OtherCut; set => look = value; }
+        /// <summary>The gender that the clothes are cut for, whose body is drawn.</summary>
+        public MirGender Cut => look < Globals.OtherCut ? Gender : Gender == MirGender.Male ? MirGender.Female : MirGender.Male;
+        public int Weapon, WeaponEffect, ArmourOffSet, HairOffSet, WeaponOffSet, WingOffset, MountOffset;
 
         public int DieSound, FlinchSound, AttackSound;
 
@@ -442,10 +446,10 @@ namespace Client.MirObjects
                         #endregion
 
                         #region Offsets
-                        ArmourOffSet = Gender == MirGender.Male ? 0 : altAnim ? 352 : 808;
-                        HairOffSet = Gender == MirGender.Male ? 0 : altAnim ? 352 : 808;
-                        WeaponOffSet = Gender == MirGender.Male ? 0 : altAnim ? 352 : 416;
-                        WingOffset = Gender == MirGender.Male ? 0 : altAnim ? 352 : 840;
+                        ArmourOffSet = Cut == MirGender.Male ? 0 : altAnim ? 352 : 808;
+                        HairOffSet = Cut == MirGender.Male ? 0 : altAnim ? 352 : 808;
+                        WeaponOffSet = Cut == MirGender.Male ? 0 : altAnim ? 352 : 416;
+                        WingOffset = Cut == MirGender.Male ? 0 : altAnim ? 352 : 840;
                         MountOffset = 0;
                         #endregion
 
@@ -533,10 +537,10 @@ namespace Client.MirObjects
                         #endregion
 
                         #region Offsets
-                        ArmourOffSet = Gender == MirGender.Male ? 0 : altAnim ? 512 : 808;
-                        HairOffSet = Gender == MirGender.Male ? 0 : altAnim ? 512 : 808;
-                        WeaponOffSet = Gender == MirGender.Male ? 0 : altAnim ? 512 : 416;
-                        WingOffset = Gender == MirGender.Male ? 0 : altAnim ? 544 : 840;
+                        ArmourOffSet = Cut == MirGender.Male ? 0 : altAnim ? 512 : 808;
+                        HairOffSet = Cut == MirGender.Male ? 0 : altAnim ? 512 : 808;
+                        WeaponOffSet = Cut == MirGender.Male ? 0 : altAnim ? 512 : 416;
+                        WingOffset = Cut == MirGender.Male ? 0 : altAnim ? 544 : 840;
                         MountOffset = 0;
                         #endregion
 
@@ -581,10 +585,10 @@ namespace Client.MirObjects
                         #endregion
 
                         #region Offsets
-                        ArmourOffSet = Gender == MirGender.Male ? 0 : 808;
-                        HairOffSet = Gender == MirGender.Male ? 0 : 808;
-                        WeaponOffSet = Gender == MirGender.Male ? 0 : 416;
-                        WingOffset = Gender == MirGender.Male ? 0 : 840;
+                        ArmourOffSet = Cut == MirGender.Male ? 0 : 808;
+                        HairOffSet = Cut == MirGender.Male ? 0 : 808;
+                        WeaponOffSet = Cut == MirGender.Male ? 0 : 416;
+                        WingOffset = Cut == MirGender.Male ? 0 : 840;
                         MountOffset = 0;
                         #endregion
 
@@ -5050,8 +5054,16 @@ namespace Client.MirObjects
         }
         public void DrawHead()
         {
-            if (HairLibrary != null)
-                HairLibrary.Draw(DrawFrame + HairOffSet, DrawLocation, DrawColour, true);
+            if (HairLibrary == null) return;
+            // In clothes cut for the other gender the hair stays one's own, moved to where the head is there.
+            if (Cut != Gender && HairOffSet is (0 or 808) && DrawFrame >= 0 && DrawFrame * 2 + 1 < HairShift.By.Length)
+            {
+                int way = Gender == MirGender.Male ? 1 : -1;
+                Point head = new Point(DrawLocation.X + way * HairShift.By[DrawFrame * 2], DrawLocation.Y + way * HairShift.By[DrawFrame * 2 + 1]);
+                HairLibrary.Draw(DrawFrame + (Gender == MirGender.Male ? 0 : 808), head, DrawColour, true);
+                return;
+            }
+            HairLibrary.Draw(DrawFrame + HairOffSet, DrawLocation, DrawColour, true);
         }
 		public void DrawWeapon()
 		{

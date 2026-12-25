@@ -1,4 +1,7 @@
+import { dialog } from "./ask.js";
+import { itemIcon } from "./item-icon.js";
 import { BELT_SIZE, clampCount } from "./inventory.js";
+import { attachTip, wearText } from "./item-tip.js";
 import { repairCost, specialRepairCost, sellPrice } from "./item-price.js";
 
 const $ = (id) => document.getElementById(id);
@@ -102,14 +105,14 @@ export class NPCTrade {
       button.type = "button"; button.className = "shop-row";
       button.disabled = !this.available() || row.blocked;
       const image = document.createElement("img"); image.alt = ""; image.draggable = false;
-      if (row.info) image.src = `/assets/frame?library=Items&index=${row.info.Image}`;
+      if (row.info) image.src = itemIcon(row.info);
       const name = document.createElement("span");
       const slot = row.index < BELT_SIZE ? `快捷栏 ${row.index + 1}` : `背包 ${row.index - BELT_SIZE + 1}`;
       name.textContent = `${row.info?.Name || "加载中…"}${row.item.Count > 1 ? ` × ${row.item.Count}` : ""}（${slot}）`;
       const detail = document.createElement("small");
       const parts = [];
       if (row.item.MaxDura > 0)
-        parts.push(`持久 ${(row.item.CurrentDura / 1000).toFixed(1)}/${(row.item.MaxDura / 1000).toFixed(1)}`);
+        parts.push(wearText(row.item, row.info));
       if (row.blocked) parts.push(REPAIRS.has(this.mode) ? "不可修理" : "不可出售");
       else {
         const cost = this.price(row);
@@ -119,6 +122,7 @@ export class NPCTrade {
       }
       detail.textContent = parts.join(" · ");
       button.append(image, name, detail);
+      attachTip(button, row.item, row.info);
       button.onclick = () => this.choose(row.item.UniqueID);
       list.append(button);
     }
@@ -161,22 +165,30 @@ export class NPCTrade {
         return;
       }
       const quote = cost === null ? `${label}费由服务端从金币中扣除` : `${label}费约 ${gold(cost)} 金币`;
-      if (!window.confirm(`${label} ${name}？${quote}。`)) return;
-      this.request(this.mode === "srepair" ? "SRepairItem" : "RepairItem", { UniqueID: uniqueID });
+      const mode = this.mode;
+      dialog.yes(`${label} ${name}？${quote}。`, () => {
+        if (this.still(mode, uniqueID)) this.request(mode === "srepair" ? "SRepairItem" : "RepairItem", { UniqueID: uniqueID });
+      });
       return;
     }
     // The native sell panel hands the whole stack over; a count prompt only narrows that.
-    let Count = 1;
-    if (row.item.Count > 1) {
-      const answer = window.prompt(`出售 ${name} 的数量（1-${row.item.Count}）`, String(row.item.Count));
-      if (answer === null) return;
-      Count = sellCount(answer, row.item, row.info);
-      if (!Count) { $("trade-status").textContent = "出售数量无效"; return; }
-    }
-    const income = this.price(row, Count);
-    const quote = income === null ? "售价由服务端结算" : `可得 ${gold(income)} 金币`;
-    if (!window.confirm(`出售 ${name} × ${Count}？${quote}，且本客户端无法买回。`)) return;
-    this.request("SellItem", { UniqueID: uniqueID, Count });
+    const sell = (Count) => {
+      const income = this.price(row, Count);
+      const quote = income === null ? "售价由服务端结算" : `可得 ${gold(income)} 金币`;
+      dialog.yes(`出售 ${name} × ${Count}？${quote}，且本客户端无法买回。`, () => {
+        const now = this.still("sell", uniqueID);
+        if (now && now.item.Count >= Count) this.request("SellItem", { UniqueID: uniqueID, Count });
+      });
+    };
+    if (row.item.Count < 2) { sell(1); return; }
+    dialog.count(`出售 ${name} 的数量（1-${row.item.Count}）`, row.item.Count, (answer) => {
+      const now = this.still("sell", uniqueID), Count = now ? sellCount(answer, now.item, now.info) : 0;
+      if (Count) sell(Count); else $("trade-status").textContent = "出售数量无效";
+    });
+  }
+  /// <summary>The row of an item asked about, if the window still offers it when the answer comes.</summary>
+  still(mode, uniqueID) {
+    return this.mode === mode && this.available() ? this.rows().find((row) => row.item.UniqueID === uniqueID) : undefined;
   }
   request(type, data) {
     if (!this.send(type, data)) { $("trade-status").textContent = "连接已断开"; return; }

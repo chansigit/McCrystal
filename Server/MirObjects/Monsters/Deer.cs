@@ -6,6 +6,17 @@ namespace Server.MirObjects.Monsters
     {
         private bool _runAway;
 
+        /// <summary>The white deer, Effect 1: it always runs, and people hear of it.</summary>
+        private bool Rare => Info.Effect == 1;
+
+        public override void Spawned()
+        {
+            base.Spawned();
+            if (!Rare) return;
+            foreach (PlayerObject player in CurrentMap.Players)
+                player.ReceiveChat($"有人在{CurrentMap.Info.Title}看见了{Info.GameName}，一闪就不见了。", ChatType.Hint);
+        }
+
         protected override bool CanAttack
         {
             get
@@ -21,7 +32,7 @@ namespace Server.MirObjects.Monsters
 
             RemainingSkinCount = 5;
 
-            if (Envir.Random.Next(7) == 0)
+            if (Envir.Random.Next(7) == 0 || Rare)
             {
                 _runAway = true;
                 Quality = (short)(Envir.Random.Next(8) * 2000);

@@ -416,4 +416,5 @@ def main():
                 shoot(f"{n:02}-front.png", 24, nearer)
 
 
-main()
+if __name__ == "__main__":
+    main()

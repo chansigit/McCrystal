@@ -1,3 +1,4 @@
+import { itemIcon } from "./item-icon.js";
 import { attachTip } from "./item-tip.js";
 import { emptyBagSlot } from "./inventory.js";
 import { blockedFromStorage, slotLabel } from "./storage.js";
@@ -325,7 +326,7 @@ export class GuildPanel {
     attachTip(button, item, info);
     if (info) {
       const image = document.createElement("img");
-      image.src = `/assets/frame?library=Items&index=${info.Image}`;
+      image.src = itemIcon(info);
       image.alt = ""; image.draggable = false; button.append(image);
     }
     if (item?.Count > 1) { const count = document.createElement("small"); count.textContent = item.Count; button.append(count); }

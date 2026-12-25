@@ -1,7 +1,14 @@
+// The same button and slider stand on the screen one logs in from and in the game.
+const CONTROLS = ["login-sound", "sound"], KEPT = "crystal-sound";
 export class GameAudio {
-  constructor() {
+  constructor(storage = globalThis.localStorage) {
     this.buffers = new Map(); this.active = new Set(); this.volume = 0.35; this.muted = false;
-    this.epoch = 0;
+    this.epoch = 0; this.storage = storage;
+    try {
+      const { volume, muted } = JSON.parse(storage?.getItem(KEPT)) || {};
+      if (volume >= 0 && volume <= 1) this.volume = volume;
+      this.muted = muted === true;
+    } catch { /* nothing was kept, or it cannot be read */ }
     this.music = new Audio(); this.music.loop = true; this.music.preload = "none";
     const unlock = () => this.unlock();
     window.addEventListener("pointerdown", unlock, { capture: true });
@@ -14,13 +21,18 @@ export class GameAudio {
       if (own === undefined) this.play(10104);
       else if (own && event.detail < 2) this.play(Number(own));
     }, { capture: true });
-    document.getElementById("sound-toggle").onclick = () => {
-      this.muted = !this.muted; this.update();
-      if (this.muted) this.clearEffects();
-      else this.unlock();
-    };
-    document.getElementById("sound-volume").oninput = (event) => { this.volume = Number(event.target.value) / 100; this.update(); };
+    for (const name of CONTROLS) {
+      document.getElementById(`${name}-toggle`).onclick = () => {
+        this.muted = !this.muted; this.keep(); this.update();
+        if (this.muted) this.clearEffects();
+        else this.unlock();
+      };
+      document.getElementById(`${name}-volume`).oninput = (event) => { this.volume = Number(event.target.value) / 100; this.keep(); this.update(); };
+    }
     this.update();
+  }
+  keep() {
+    try { this.storage?.setItem(KEPT, JSON.stringify({ volume: this.volume, muted: this.muted })); } catch { /* not kept, then */ }
   }
   unlock() {
     if (!this.context) {
@@ -53,11 +65,14 @@ export class GameAudio {
     this.music.volume = this.volume; this.music.muted = this.muted;
     if (this.muted || !this.volume) this.music.pause();
     else this.startMusic();
-    const button = document.getElementById("sound-toggle");
-    button.setAttribute("aria-pressed", String(!this.muted));
-    button.title = this.muted ? "开启声音" : "静音";
-    button.setAttribute("aria-label", button.title);
-    button.classList.toggle("muted", this.muted);
+    for (const name of CONTROLS) {
+      const button = document.getElementById(`${name}-toggle`);
+      button.setAttribute("aria-pressed", String(!this.muted));
+      button.title = this.muted ? "开启声音" : "静音";
+      button.setAttribute("aria-label", button.title);
+      button.classList.toggle("muted", this.muted);
+      document.getElementById(`${name}-volume`).value = String(Math.round(this.volume * 100));
+    }
   }
   load(id) {
     if (!this.buffers.has(id)) {

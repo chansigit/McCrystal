@@ -19,7 +19,7 @@ export const BUFFS = new Map(Object.entries({
   115: ["新人加成", 182],
   200: ["攻击药水", 249], 201: ["魔法药水", 165], 202: ["道术药水", 250], 203: ["攻速药水", 170],
   204: ["体力药水", 161], 205: ["魔力药水", 169], 206: ["防御药水", 166], 207: ["魔御药水", 158],
-  208: ["奇异药水", 252], 209: ["背包扩容", 235],
+  208: ["饱餐", 252, "吃了火上烤的肉"], 209: ["背包扩容", 235],
 }).map(([type, row]) => [Number(type), row]));
 
 const STAT_LABELS = {
@@ -130,7 +130,7 @@ export class BuffBar {
   }
   node(type) {
     const node = document.createElement("div");
-    node.className = "buff"; node.tabIndex = 0; node.setAttribute("role", "img");
+    node.className = type === 208 ? "buff meal" : "buff"; node.tabIndex = 0; node.setAttribute("role", "img");
     const icon = document.createElement("img");
     icon.alt = "";
     // Without the art the first character of the name still says which buff this is.

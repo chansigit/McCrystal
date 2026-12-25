@@ -5,6 +5,7 @@
  <卖/@sell>  衣服
  <修补/@repair> 衣服
  <特殊修理/@srepair>
+ <改男女款/@recut>  衣服
 <退出/@exit>
 
 [@h1]
@@ -37,6 +38,34 @@ MOVE H001 73 67
 
 [@repair]
 看来修补得很不错.
+ <返回/@main>
+
+[@recut]
+#IF
+CHECKRECUT
+#SAY
+男装改女装，女装改男装，我都会。
+你身上穿的是<$ARMOUR>，
+可以改成<$RECUT>，
+属性和持久都不变，工钱<$RECUTPRICE>金币。
+ <改吧/@recut1>
+ <返回/@main>
+#ELSESAY
+把要改的衣服穿在身上，我才好量尺寸。
+ <返回/@main>
+
+[@recut1]
+#IF
+CHECKRECUT
+CHECKGOLD >= <$RECUTPRICE>
+#ACT
+RECUT
+#SAY
+改好了，看看合不合身？
+ <再改回去/@recut>
+ <返回/@main>
+#ELSESAY
+你带的金币不够啊。
  <返回/@main>
 
 [TRADE]

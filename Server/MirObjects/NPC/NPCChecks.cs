@@ -48,6 +48,7 @@
         CheckWeddingRing,
         CheckPet,
         HasBagSpace,
+        CheckRecut,
         IsNewHuman,
         CheckConquest,
         AffordGuard,

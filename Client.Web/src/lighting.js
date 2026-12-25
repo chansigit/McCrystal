@@ -70,6 +70,7 @@ const PLAYER_BRIGHTNESS = [0x3c3c3c, 0x787878, 0xb4b4b4, 0xf0f0f0];
 
 export function lightColour(light, kind) {
   if (kind === "npc") return 0x787878;
+  if (kind === "fire") return 0xffc890;
   if (kind !== "player") return 0xffffff;
   const step = Math.floor(Number(light) / 15);
   return PLAYER_BRIGHTNESS[step] ?? 0xffffff;

@@ -43,6 +43,8 @@ export function spellObject(spell, direction = 0, param = false) {
     return param
       ? { library: "Magic3", start: 1570, count: 9, interval: 100, blend: true, repeat: false, sound: 21245 }
       : { library: "Magic3", start: 1560, count: 10, interval: 100, blend: true, repeat: true };
+  // A campfire goes over the wire as a fire wall with the flag set (Server/MirObjects/Campfire.cs).
+  if (spell === 39 && param) return { ...SPELL_OBJECTS[39], campfire: true, hearth: direction === 4 };
   // Rubble is drawn only for directions 1..5, and direction 0 draws nothing at all.
   if (spell === 201)
     return direction === 0 ? null

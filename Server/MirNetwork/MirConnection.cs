@@ -1542,6 +1542,13 @@ namespace Server.MirNetwork
                 return;
             }
 
+            // A stride a little early waits its turn, as a step does.
+            if (p.Key.StartsWith(Footwork.SprintCall, StringComparison.Ordinal) && !Player.Dead && Player.ActionTime > Envir.Time)
+            {
+                _retryList.Enqueue(p);
+                return;
+            }
+
             if (p.ObjectID == Envir.DefaultNPC.LoadedObjectID && Player.NPCObjectID == Envir.DefaultNPC.LoadedObjectID)
             {
                 Player.CallDefaultNPC(p.Key);

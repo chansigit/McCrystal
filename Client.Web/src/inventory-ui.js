@@ -1,7 +1,10 @@
+import { itemIcon, foodGrade } from "./item-icon.js";
 import { createIcons, Shirt, PackageOpen, FlaskConical, Trash2, Split } from "lucide";
+import { MEAT } from "./roast.js";
 import { BELT_SIZE, equipmentNames, usableTypes, equipSlot, canEquipAt, emptyBagSlot, applyInventoryPacket, equipRefusal, placeItem, clampCount } from "./inventory.js";
-import { equippedWeapon } from "./appearance.js";
+import { armourLook, equippedWeapon } from "./appearance.js";
 import { itemGainSound } from "./item-sounds.js";
+import { dialog } from "./ask.js";
 import { attachTip, itemLines } from "./item-tip.js";
 
 const $ = (id) => document.getElementById(id);
@@ -20,7 +23,10 @@ export class InventoryUI {
   constructor(getUser, getInfo, send, getStats = () => ({})) {
     this.getStats = getStats;
     this.getUser = getUser; this.getInfo = getInfo; this.send = send;
+    this.isGround = () => false;
     this.reset();
+    window.addEventListener?.("pointermove", (event) => this.follow(event), { capture: true });
+    window.addEventListener?.("pointerdown", (event) => this.press(event), { capture: true });
     $("item-action").onclick = () => this.selected && this.activate(this.selected);
     $("item-drop").onclick = () => this.dropItem();
     $("item-split").onclick = () => this.splitItem();
@@ -28,6 +34,7 @@ export class InventoryUI {
   }
   reset() {
     clearTimeout(this.timer);
+    this.putDown();
     this.pending = null; this.uncertain = false; this.selected = null; this.dragged = null;
     $("inventory-status").textContent = "";
     $("item-details").hidden = true;
@@ -58,7 +65,9 @@ export class InventoryUI {
           : this.pending.data.UniqueID === data.UniqueID)) {
       const attempted = this.pending.type, sent = this.pending.data;
       clearTimeout(this.timer); this.pending = null;
-      $("inventory-status").textContent = data.Success ? ""
+      // Meat stays in the bag while it roasts, so its use is never granted; the chat says what came of it.
+      const roasting = attempted === "UseItem" && this.getInfo(this.getUser().Inventory.find((i) => i?.UniqueID === sent.UniqueID)?.ItemIndex)?.Type === MEAT;
+      $("inventory-status").textContent = data.Success || roasting ? ""
         : (attempted === "EquipItem" && this.whyNot(sent)) || failures[attempted] || "服务器未允许此操作";
     }
     try {
@@ -89,37 +98,83 @@ export class InventoryUI {
       const To = equipSlot(info, this.getUser().Equipment);
       if (To >= 0) this.request("EquipItem", { Grid: 1, UniqueID: item.UniqueID, To });
       else if (usableTypes.has(info.Type)) {
-        if (info.Type === 13 && info.Shape === 4 && !window.confirm(`使用 ${info.Name}？`)) return;
-        this.request("UseItem", { Grid: 1, UniqueID: item.UniqueID });
+        const use = () => this.inBag(item) && this.request("UseItem", { Grid: 1, UniqueID: item.UniqueID });
+        if (info.Type === 13 && info.Shape === 4) dialog.yes(`使用 ${info.Name}？`, use);
+        else use();
       }
     }
+  }
+  /// <summary>The same item as it is now, wherever in the bag; undefined once it is gone.</summary>
+  inBag({ UniqueID }) { return this.getUser()?.Inventory.find((i) => i?.UniqueID === UniqueID); }
+  /// <summary>Uses any piece of meat again, which takes the one on the fire off it.</summary>
+  takeOffFire() {
+    const item = this.getUser()?.Inventory.find((i) => i && this.getInfo(i.ItemIndex)?.Type === MEAT);
+    if (item) this.request("UseItem", { Grid: 1, UniqueID: item.UniqueID });
+  }
+  /// <summary>Takes an item in hand: its picture goes with the pointer until it is put somewhere.</summary>
+  pickUp(ref, event) {
+    const item = this.item(ref), info = item && this.getInfo(item.ItemIndex);
+    if (!info || !this.available()) return;
+    this.putDown();
+    const picture = document.createElement("img");
+    picture.id = "held-item"; picture.alt = ""; picture.src = itemIcon(info);
+    document.body.append(picture);
+    this.held = { ref, uniqueID: item.UniqueID, picture };
+    this.follow(event);
+    this.markHeld();
+  }
+  putDown() {
+    this.held?.picture.remove();
+    this.held = null;
+    this.markHeld();
+  }
+  follow({ clientX, clientY }) {
+    if (this.held) this.held.picture.style.transform = `translate(${clientX}px, ${clientY}px) translate(-50%, -50%)`;
+  }
+  markHeld() {
+    const { grid, index } = this.held?.ref || {};
+    document.querySelectorAll?.(".slot").forEach((slot) => slot.classList.toggle("held", slot.dataset.ref === `${grid}:${index}`));
+  }
+  /// <summary>Where a press puts what is in hand: on the ground it is dropped, a cell takes it by its own click, and anywhere else it goes back.</summary>
+  press(event) {
+    if (!this.held || event.target.closest?.(".slot")) return;
+    const { ref } = this.held, item = this.item(ref);
+    if (this.isGround(event.target)) {
+      // Not a step or a blow as well.
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (event.button === 0 && item) {
+        if (!this.available()) return;
+        if (ref.grid === "bag") this.request("DropItem", { UniqueID: item.UniqueID, Count: item.Count, HeroInventory: false });
+        else $("inventory-status").textContent = "先卸下来，才能丢掉";
+      }
+    }
+    this.putDown();
   }
   // Native drop: a single item asks for confirmation, a stack asks for an amount instead.
   dropItem() {
     const ref = this.selected, item = ref?.grid === "bag" && this.item(ref);
     if (!item || !this.available()) return;
     const name = this.getInfo(item.ItemIndex)?.Name || "未知物品";
-    let Count = 1;
-    if (item.Count > 1) {
-      const answer = window.prompt(`丢弃 ${name} 的数量（1-${item.Count}）`, String(item.Count));
-      if (answer === null) return;
-      Count = clampCount(answer, item.Count);
+    const drop = (answer) => {
+      const Count = clampCount(answer, this.inBag(item)?.Count || 0);
       if (!Count) { $("inventory-status").textContent = "丢弃数量无效"; return; }
-    } else if (!window.confirm(`丢弃 ${name}？`)) return;
-    this.request("DropItem", { UniqueID: item.UniqueID, Count, HeroInventory: false });
+      this.request("DropItem", { UniqueID: item.UniqueID, Count, HeroInventory: false });
+    };
+    if (item.Count > 1) dialog.count(`丢弃 ${name} 的数量（1-${item.Count}）`, item.Count, drop);
+    else dialog.yes(`丢弃 ${name}？`, () => drop("1"));
   }
   // The server rejects a split that fills the bag or takes the whole stack, so ask for
   // an amount the server can actually honour rather than burning the lock on a refusal.
-  splitItem() {
-    const ref = this.selected, item = ref?.grid === "bag" && this.item(ref);
+  splitItem(ref = this.selected) {
+    const item = ref?.grid === "bag" && this.item(ref);
     if (!item || item.Count < 2 || !this.available()) return;
     if (emptyBagSlot(this.getUser().Inventory) < 0) { $("inventory-status").textContent = "背包已满"; return; }
     const name = this.getInfo(item.ItemIndex)?.Name || "未知物品", max = item.Count - 1;
-    const answer = window.prompt(`拆分 ${name} 的数量（1-${max}）`, "1");
-    if (answer === null) return;
-    const Count = clampCount(answer, max);
-    if (!Count) { $("inventory-status").textContent = "拆分数量无效"; return; }
-    this.request("SplitItem", { Grid: 1, UniqueID: item.UniqueID, Count });
+    dialog.count(`拆分 ${name} 的数量（1-${max}）`, 1, (answer) => {
+      const Count = clampCount(answer, (this.inBag(item)?.Count || 1) - 1);
+      if (!Count) { $("inventory-status").textContent = "拆分数量无效"; return; }
+      this.request("SplitItem", { Grid: 1, UniqueID: item.UniqueID, Count });
+    });
   }
   // Gold is never acknowledged: the server answers a successful drop with S.LoseGold and
   // stays silent otherwise, so this must not take the inventory lock it could never release.
@@ -128,11 +183,11 @@ export class InventoryUI {
     if (!user || user.Dead) return;
     const gold = Number(user.Gold || 0);
     if (gold < 1) { $("inventory-status").textContent = "没有可丢弃的金币"; return; }
-    const answer = window.prompt(`丢弃金币的数量（1-${gold}）`, "1");
-    if (answer === null) return;
-    const Amount = clampCount(answer, gold);
-    if (!Amount) { $("inventory-status").textContent = "金币数量无效"; return; }
-    $("inventory-status").textContent = this.send("DropGold", { Amount }) ? `正在丢弃 ${Amount} 金币…` : "连接已断开";
+    dialog.count(`丢弃金币的数量（1-${gold}）`, 1, (answer) => {
+      const Amount = clampCount(answer, Number(this.getUser()?.Gold || 0));
+      if (!Amount) { $("inventory-status").textContent = "金币数量无效"; return; }
+      $("inventory-status").textContent = this.send("DropGold", { Amount }) ? `正在丢弃 ${Amount} 金币…` : "连接已断开";
+    });
   }
   drop(from, to) {
     const item = this.item(from);
@@ -158,7 +213,9 @@ export class InventoryUI {
     if (this.selected?.grid === ref.grid && this.selected?.index === ref.index) button.classList.add("selected");
     if (info) {
       const img = document.createElement("img");
-      img.src = `/assets/frame?library=Items&index=${info.Image}`;
+      const grade = foodGrade(item, info);
+      if (grade) button.dataset.grade = grade;
+      img.src = itemIcon(info);
       img.alt = ""; img.draggable = false; button.append(img);
     }
     if (item?.Count > 1) {
@@ -168,20 +225,33 @@ export class InventoryUI {
       const key = document.createElement("span"); key.className = "belt-key";
       key.textContent = ref.index + 1; button.append(key);
     }
-    button.onclick = () => {
+    button.dataset.ref = `${ref.grid}:${ref.index}`;
+    if (this.held?.ref.grid === ref.grid && this.held.ref.index === ref.index) button.classList.add("held");
+    button.onclick = (event) => {
+      if (this.held) {
+        const from = this.held.ref;
+        this.putDown();
+        if (from.grid !== ref.grid || from.index !== ref.index) this.drop(from, ref);
+        return;
+      }
+      if (quick) { this.activate(ref); return; }
+      // A mouse shows what an item is by resting on it. A finger cannot, so a tap opens the panel.
+      if (event.pointerType !== "touch") {
+        if (event.shiftKey) this.splitItem(ref);
+        else if (event.detail < 2) this.pickUp(ref, event);
+        return;
+      }
       if (!item && this.selected && this.item(this.selected)) {
         this.drop(this.selected, ref); return;
       }
       this.selected = ref;
-      if (quick) this.activate(ref);
-      else {
-        document.querySelectorAll(".slot.selected").forEach((slot) => slot.classList.remove("selected"));
-        button.classList.add("selected"); this.renderDetails(this.getUser());
-      }
+      document.querySelectorAll(".slot.selected").forEach((slot) => slot.classList.remove("selected"));
+      button.classList.add("selected"); this.renderDetails(this.getUser());
     };
-    button.ondblclick = () => { if (!quick) this.activate(ref); };
-    button.oncontextmenu = (e) => { e.preventDefault(); this.selected = ref; this.activate(ref); };
+    button.ondblclick = () => { if (!quick) { this.putDown(); this.activate(ref); } };
+    button.oncontextmenu = (e) => { e.preventDefault(); if (this.held) { this.putDown(); return; } this.activate(ref); };
     button.ondragstart = (e) => {
+      this.putDown();
       this.dragged = { ...ref, uniqueID: item.UniqueID };
       e.dataTransfer.setData("text/plain", "crystal-item");
       e.dataTransfer.effectAllowed = "move";
@@ -198,6 +268,7 @@ export class InventoryUI {
   render() {
     const user = this.getUser();
     if (!user) return;
+    if (this.held && this.item(this.held.ref)?.UniqueID !== this.held.uniqueID) this.putDown(); // used up or moved meanwhile
     const bag = document.createDocumentFragment();
     for (let i = BELT_SIZE; i < user.Inventory.length; i++) bag.append(this.slot({ grid: "bag", index: i }, `背包 ${i - BELT_SIZE + 1}`));
     $("inventory-grid").replaceChildren(bag);
@@ -247,12 +318,13 @@ export class InventoryUI {
     createIcons({ icons: { Trash2, Split }, root: button });
   }
   hideDetails() {
+    this.putDown();
     this.selected = null;
     $("item-details").hidden = true;
     document.querySelectorAll(".slot.selected").forEach((slot) => slot.classList.remove("selected"));
   }
   updateAppearance(user) {
-    user.Armour = this.getInfo(user.Equipment[1]?.ItemIndex)?.Shape || 0;
+    user.Armour = armourLook(this.getInfo(user.Equipment[1]?.ItemIndex), user.Gender);
     const weapon = user.Equipment[0];
     Object.assign(user, equippedWeapon(weapon, this.getInfo(weapon?.ItemIndex)));
   }

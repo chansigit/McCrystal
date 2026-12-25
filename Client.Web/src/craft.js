@@ -1,3 +1,5 @@
+import { attachTip } from "./item-tip.js";
+import { itemIcon } from "./item-icon.js";
 const $ = (id) => document.getElementById(id);
 
 // PanelType.Craft. S.NPCGoods carries the same three shapes -- Buy, BuySub and Craft --
@@ -119,7 +121,7 @@ export class CraftPanel {
       row.type = "button"; row.className = "shop-row";
       row.setAttribute("aria-pressed", String(item.UniqueID === this.selected));
       const image = document.createElement("img"); image.alt = ""; image.draggable = false;
-      if (info) image.src = `/assets/frame?library=Items&index=${info.Image}`;
+      if (info) image.src = itemIcon(info);
       const name = document.createElement("span");
       name.textContent = `${info?.Name || "加载中…"}${item.Count > 1 ? ` × ${item.Count}` : ""}`;
       const detail = document.createElement("small");
@@ -131,6 +133,7 @@ export class CraftPanel {
       }
       detail.textContent = notes.join(" · ");
       row.append(image, name, detail);
+      attachTip(row, item, info);
       row.onclick = () => { this.selected = item.UniqueID; $("craft-count").value = "1"; this.render(); };
       list.append(row);
     }
@@ -148,7 +151,7 @@ export class CraftPanel {
       const line = document.createElement("div");
       line.className = "craft-need";
       const image = document.createElement("img"); image.alt = ""; image.draggable = false;
-      if (row.info) image.src = `/assets/frame?library=Items&index=${row.info.Image}`;
+      if (row.info) image.src = itemIcon(row.info);
       const name = document.createElement("span");
       name.textContent = `${row.info?.Name || "加载中…"}${row.tool ? "（工具）" : ` × ${row.need.Count}`}`;
       const state = document.createElement("small");

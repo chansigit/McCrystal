@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { dialog } from "./ask.js";
 import { NPCTrade, sellCount, sellList, repairList, DONT_SELL, DONT_REPAIR, NO_SREPAIR } from "./npc-trade.js";
 import { repairCost, specialRepairCost } from "./item-price.js";
 import { applyInventoryPacket } from "./inventory.js";
@@ -70,16 +71,16 @@ function withTrade(user, definitions, run) {
     hidden: true, disabled: false, textContent: "", children: [],
     append(...kids) { this.children.push(...kids); },
     replaceChildren(...kids) { this.children = kids; },
-    setAttribute() {}, getAttribute: () => "",
+    setAttribute() {}, removeAttribute() {}, getAttribute: () => "", addEventListener() {},
   });
   globalThis.document = {
+    body: element(), documentElement: element(), addEventListener() {},
     getElementById(id) { if (!nodes.has(id)) nodes.set(id, element()); return nodes.get(id); },
     createElement: element, createDocumentFragment: element,
   };
-  globalThis.window = {
-    confirm: (text) => { asked.push(text); return true; },
-    prompt: (text) => { asked.push(text); return null; },
-  };
+  globalThis.window = { addEventListener() {} };
+  dialog.yes = (text, then) => { asked.push(text); then(); };
+  dialog.count = (text) => { asked.push(text); };
   const ui = new NPCTrade(() => user, (index) => definitions[index],
     (type, data) => { sent.push({ type, data }); return true; });
   const detail = (row) => nodes.get("trade-list").children[0].children[row].children[2].textContent;

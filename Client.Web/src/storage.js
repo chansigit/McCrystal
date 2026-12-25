@@ -1,3 +1,4 @@
+import { itemIcon, foodGrade } from "./item-icon.js";
 import { attachTip } from "./item-tip.js";
 import { BELT_SIZE, emptyBagSlot } from "./inventory.js";
 import { applyGridMove, firstEmptySlot as firstEmpty } from "./grid-transfer.js";
@@ -163,7 +164,9 @@ export class StorageUI {
     attachTip(button, item, info);
     if (info) {
       const image = document.createElement("img");
-      image.src = `/assets/frame?library=Items&index=${info.Image}`;
+      const grade = foodGrade(item, info);
+      if (grade) button.dataset.grade = grade;
+      image.src = itemIcon(info);
       image.alt = ""; image.draggable = false; button.append(image);
     }
     if (item?.Count > 1) {

@@ -1,3 +1,4 @@
+import { itemIcon } from "./item-icon.js";
 import { attachTip } from "./item-tip.js";
 import { equipmentNames } from "./inventory.js";
 
@@ -46,7 +47,7 @@ export class InspectPanel {
       if (info) {
         const image = document.createElement("img");
         image.alt = ""; image.draggable = false;
-        image.src = `/assets/frame?library=Items&index=${info.Image}`;
+        image.src = itemIcon(info);
         cell.append(image);
       }
       const label = document.createElement("small");

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { equippedWeapon, weaponLayer, hairLayer, HAIR_LIBRARIES, wingLayer, wingOffset, WING_LIBRARIES, transformLayer, transformAction } from "./appearance.js";
+import { HAIR_SHIFT } from "./hair-shift.js";
+import { armourLook, bodyLibrary, cutOf, equippedWeapon, weaponLayer, hairLayer, HAIR_LIBRARIES, wingLayer, wingOffset, WING_LIBRARIES, transformLayer, transformAction } from "./appearance.js";
 
 test("equipped weapon shape zero is valid while missing and broken weapons are hidden", () => {
   assert.deepEqual(equippedWeapon({ CurrentDura: 1000 }, { Shape: 0, Effect: 3, Durability: 10 }), { Weapon: 0, WeaponEffect: 3 });
@@ -75,6 +76,20 @@ test("wings are declined where native declines them", () => {
   assert.equal(wingLayer({ ...player, Class: 4 }, walking, 0, 0), null); // Archer reads ARHumEffect
   assert.equal(wingLayer({ ...player, TransformType: 2 }, walking, 0, 0), null);
   assert.equal(wingLayer(null, walking, 0, 0), null);
+});
+
+test("clothes cut for the other gender bring its body along", () => {
+  const dress = { Shape: 3, RequiredGender: 2 }, plain = { Shape: 3, RequiredGender: 3 };
+  assert.deepEqual([armourLook(dress, 0), armourLook(dress, 1), armourLook(plain, 0), armourLook(null, 0)], [1003, 3, 3, 0]);
+  const man = { Gender: 0, Armour: 1003, Weapon: 2 }, woman = { Gender: 1, Armour: 1003, Weapon: 2 };
+  assert.deepEqual([man, woman, { Gender: 1, Armour: 3 }, { Gender: 0 }].map(cutOf), [1, 0, 1, 0]);
+  assert.equal(bodyLibrary(man), "CArmour/03");
+  // Head and hair stay their own, a little moved.
+  const his = hairLayer({ ...man, Hair: 1 }, 808 + 8), hers = hairLayer({ ...woman, Hair: 1 }, 8);
+  assert.ok(his.index === 8 && hers.index === 816 && his.x === -hers.x && his.y === -hers.y && his.y !== 0);
+  assert.equal(HAIR_SHIFT.length, 808 * 2);
+  assert.equal(weaponLayer(man, 808 + 5).index, 416 + 5);
+  assert.equal(weaponLayer(woman, 5).index, 5);
 });
 
 test("a transformed player is a different body with no gender offset", () => {

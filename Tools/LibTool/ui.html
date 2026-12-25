@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Lib 图库编辑器</title>
+<style>
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr / 230px 1fr 340px; font: 14px/1.5 -apple-system, "PingFang SC", sans-serif; background: #1d2023; color: #e4e2dc; }
+header { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; padding: 8px 14px; background: #282c30; }
+header strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button, select, input, .button { font: inherit; color: inherit; background: #363b41; border: 1px solid #4b525a; border-radius: 6px; padding: 4px 10px; }
+button, .button { cursor: pointer; } button:hover, .button:hover { background: #434a52; } button:disabled { opacity: .45; cursor: default; }
+button.main { background: #a4622b; border-color: #c27a3e; }
+:focus-visible { outline: 2px solid #e5a35d; }
+nav { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid #33383d; }
+nav input { margin: 8px; }
+#names { flex: 1; overflow: auto; } #names button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: none; padding: 3px 12px; }
+#names button:hover { background: #30353a; } #names button.on { background: #a4622b; }
+main { overflow: auto; padding: 10px; }
+#pages { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; } #pages input { width: 90px; }
+#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.cell { height: 104px; padding: 4px; display: flex; flex-direction: column; align-items: center; background: #6f7865; border: 2px solid transparent; }
+.cell:hover { background: #7a846f; } .cell.on { border-color: #ffb35c; } .cell.drop { border-color: #7fe07f; }
+.cell img { flex: 1; min-height: 0; max-width: 100%; object-fit: contain; image-rendering: pixelated; } .cell i { flex: 1; } .cell small { color: #fff; }
+aside { overflow: auto; border-left: 1px solid #33383d; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+aside > * { flex: none; }
+canvas { width: 100%; background: #6f7865; image-rendering: pixelated; border-radius: 6px; }
+fieldset { border: 1px solid #3f454b; border-radius: 6px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; } fieldset input[type=number] { width: 72px; }
+p { overflow-wrap: anywhere; margin: 0; color: #b9b5aa; } #says { min-height: 1.5em; color: #ffd08a; } #says.bad { color: #ff9b8a; }
+</style>
+<header>
+  <strong id="title">Lib 图库编辑器</strong>
+  <label class="button">图片转 Lib…<input id="make" type="file" multiple accept="image/*,.json" hidden></label>
+  <button id="export" disabled>全部导出 PNG</button>
+  <button id="save" class="main" disabled>保存到图库</button>
+</header>
+<nav><input id="search" type="search" placeholder="找图库，例如 CArmour" aria-label="找图库"><div id="names"></div></nav>
+<main>
+  <div id="pages" hidden><button id="back">上一页</button><span id="where"></span><button id="next">下一页</button><label>跳到第 <input id="jump" type="number" min="0"> 帧</label></div>
+  <div id="grid"><p>从左边选一个图库。身体和衣服在 CArmour，头发在 CHair，武器在 CWeapon。</p></div>
+</main>
+<aside>
+  <p id="says" role="status"></p>
+  <canvas id="view" width="320" height="300"></canvas>
+  <p id="about">十字是人物所在格子的左上角，图按偏移画在它旁边。</p>
+  <fieldset id="frame" disabled><legend>这一帧</legend>
+    <label>X <input id="x" type="number"></label><label>Y <input id="y" type="number"></label>
+    <label class="button">换图…<input id="swap" type="file" accept="image/*" hidden></label>
+    <button id="download">下载 PNG</button><button id="clear">清空</button>
+    <label class="button">在末尾加图…<input id="add" type="file" multiple accept="image/*" hidden></label>
+  </fieldset>
+  <fieldset><legend>放入图片时</legend>
+    <label>背景 <select id="key"><option value="">不处理</option><option value="auto">自动去掉（看四角）</option><option value="black">去掉黑色</option><option value="white">去掉白色</option></select></label>
+    <label>容差 <input id="tolerance" type="number" min="0" max="255" value="40"></label>
+    <label><input id="trim" type="checkbox"> 裁掉透明边</label>
+    <p>JPG 没有透明色，要去掉背景才能当人物或物品用。</p>
+  </fieldset>
+  <fieldset id="play" hidden><legend>播放动作</legend>
+    <select id="action" aria-label="动作"></select>
+    <label>方向 <input id="direction" type="number" min="0" max="7" value="0"></label>
+    <label title="女角色的图从 808 开始">起点 <input id="offset" type="number" value="0"></label>
+    <button id="run">播放</button>
+  </fieldset>
+</aside>
+<script>
+const $ = (id) => document.getElementById(id), PAGE = 240;
+// The libraries of players have no animations of their own: Client/MirObjects/Frames.cs has them.
+const PLAYER = [["站立", 0, 4, 500], ["走路", 32, 6, 100], ["跑步", 80, 6, 100], ["挥砍一", 136, 6, 100], ["挥砍二", 184, 6, 100], ["挥砍三", 232, 8, 100],
+  ["施法", 296, 6, 100], ["挖取", 344, 2, 300], ["受伤", 360, 3, 100], ["倒下", 384, 4, 100]].map(([action, start, count, interval]) => ({ action, start, count, skip: 0, interval }));
+let actions = [];
+let lib = null, picked = 0, page = 0, names = [], timer = null, stamp = 0, sure = null;
+const images = new Map();
+function say(text, bad = false) { $("says").textContent = text; $("says").classList.toggle("bad", bad); }
+async function call(path, body, raw = false) {
+  const response = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: { "X-Lib-Tool": "1" }, body: raw ? body : body === undefined ? undefined : JSON.stringify(body) });
+  if (!response.ok) throw new Error((await response.json()).error);
+  return response.headers.get("Content-Type").startsWith("application/json") ? response.json() : response.blob();
+}
+const guard = (work) => async (...args) => { try { await work(...args); } catch (e) { say(e.message, true); } };
+/// A second click within four seconds means it; no box that stops the page.
+function twice(what, text) { if (sure?.what === what && Date.now() - sure.at < 4000) { sure = null; return true; } sure = { what, at: Date.now() }; say(text, true); return false; }
+const url = (i) => `/frame?i=${i}&v=${stamp}-${images.get(`v${i}`) || 0}`;
+function picture(i) {
+  const at = url(i);
+  if (!images.has(at)) { if (images.size > 3000) images.clear(); const image = new Image(); image.src = at; images.set(at, image); }
+  return images.get(at);
+}
+function list() {
+  const word = $("search").value.toLowerCase();
+  $("names").replaceChildren(...names.filter((n) => n.toLowerCase().includes(word)).slice(0, 400).map((name) => {
+    const b = document.createElement("button"); b.textContent = name; b.classList.toggle("on", name === lib?.name); b.onclick = guard(() => open(name)); return b;
+  }));
+}
+async function open(name) {
+  if (lib?.dirty && !twice(`open${name}`, "有改动没保存。再点一次就放弃改动，打开另一个。")) return;
+  stop(); show(await call("/api/open", { name })); say(lib.hd ? "网页客户端对这个图库优先用高清图；保存时，改过的帧会停用对应的旧高清图。" : "");
+}
+function show(state) {
+  lib = state.name ? state : null; if (!lib) return;
+  stamp++; images.clear(); page = 0;
+  actions = lib.animations.length ? lib.animations : /^(CArmour|CHair|CWeapon)\//.test(lib.name) ? PLAYER : [];
+  $("play").hidden = !actions.length;
+  $("offset").value = 0; $("offset").parentElement.title = `女角色的图从 ${lib.name.startsWith("CWeapon") ? 416 : 808} 开始`;
+  $("action").replaceChildren(...actions.map((a, i) => new Option(`${a.action}（${a.count} 帧）`, i)));
+  list(); pick(0); grid(); title();
+}
+function title() { $("title").textContent = `${lib.name} · ${lib.frames.length} 帧${lib.dirty ? " · 未保存" : ""}`; $("save").disabled = !lib.dirty; $("export").disabled = false; }
+function grid() {
+  const from = page * PAGE, to = Math.min(lib.frames.length, from + PAGE), cells = [];
+  for (let i = from; i < to; i++) {
+    const cell = document.createElement("button"), [w, h] = lib.frames[i], label = document.createElement("small");
+    cell.className = "cell"; cell.dataset.i = i; cell.classList.toggle("on", i === picked);
+    const inner = document.createElement(w ? "img" : "i"); if (w) { inner.loading = "lazy"; inner.src = url(i); inner.alt = ""; }
+    label.textContent = w ? `${i} · ${w}×${h}` : `${i} · 空`; cell.append(inner, label);
+    cell.onclick = () => { stop(); pick(i); };
+    cell.ondragover = (e) => { e.preventDefault(); cell.classList.add("drop"); };
+    cell.ondragleave = () => cell.classList.remove("drop");
+    cell.ondrop = guard(async (e) => { e.preventDefault(); e.stopPropagation(); cell.classList.remove("drop"); pick(i); if (e.dataTransfer.files[0]) await put(i, e.dataTransfer.files[0]); });
+    cells.push(cell);
+  }
+  $("grid").replaceChildren(...cells); $("pages").hidden = lib.frames.length <= PAGE;
+  $("where").textContent = `${from}–${to - 1}，共 ${lib.frames.length} 帧`; $("back").disabled = !page; $("next").disabled = to >= lib.frames.length;
+}
+function pick(i) {
+  picked = i; const row = lib.frames[i]; $("frame").disabled = !row; if (!row) return draw(null);
+  document.querySelector(".cell.on")?.classList.remove("on"); document.querySelector(`.cell[data-i="${i}"]`)?.classList.add("on");
+  $("x").value = row[2]; $("y").value = row[3]; $("download").disabled = $("clear").disabled = !row[0];
+  $("about").textContent = `第 ${i} 帧 · ${row[0]}×${row[1]}${row[4] ? " · 有第二层" : ""}。十字是人物所在格子的左上角。`; draw(i);
+}
+function draw(i) {
+  const canvas = $("view"), g = canvas.getContext("2d"), row = lib?.frames[i];
+  g.imageSmoothingEnabled = false; g.clearRect(0, 0, canvas.width, canvas.height); if (!row) return;
+  const paint = () => {
+    if (i !== drawn) return;
+    const [w, h, x, y] = row, left = Math.min(0, x), top = Math.min(0, y), wide = Math.max(48, x + w) - left, tall = Math.max(32, y + h) - top;
+    const fit = timer ? 2 : Math.max(Math.min(4, Math.floor(Math.min(300 / wide, 280 / tall))), Math.min(1, 300 / wide, 280 / tall));
+    const ox = timer ? 130 : Math.round((320 - wide * fit) / 2 - left * fit), oy = timer ? 200 : Math.round((300 - tall * fit) / 2 - top * fit);
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    if (w && image.naturalWidth) g.drawImage(image, ox + x * fit, oy + y * fit, w * fit, h * fit);
+    g.fillStyle = "#ffb35c"; g.fillRect(ox - 6, oy, 13, 1); g.fillRect(ox, oy - 6, 1, 13);
+  };
+  drawn = i; const image = row[0] ? picture(i) : new Image(); if (!row[0] || image.complete) paint(); else image.onload = paint;
+}
+let drawn = null;
+function changed(answer) {
+  while (lib.frames.length < answer.count) lib.frames.push([0, 0, 0, 0, 0]);
+  lib.frames[answer.index] = answer.row; lib.dirty = true; images.set(`v${answer.index}`, (images.get(`v${answer.index}`) || 0) + 1);
+  title(); grid(); pick(answer.index);
+}
+const options = () => ({ key: $("key").value, tolerance: $("tolerance").value, trim: $("trim").checked });
+async function put(i, file) { changed(await call(`/api/put?i=${i}&${new URLSearchParams(options())}`, file, true)); say(`${i < 0 ? "已加入" : "已换上"} ${file.name}，记得保存。`); }
+function stop() { clearInterval(timer); timer = null; $("run").textContent = "播放"; }
+function save(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
+const read = (file) => new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result.split(",")[1]); r.onerror = fail; r.readAsDataURL(file); });
+$("search").oninput = list;
+$("back").onclick = () => { page--; grid(); }; $("next").onclick = () => { page++; grid(); };
+$("jump").onchange = () => { const i = Math.min(lib.frames.length - 1, Math.max(0, +$("jump").value)); page = Math.floor(i / PAGE); grid(); pick(i); document.querySelector(".cell.on")?.scrollIntoView({ block: "center" }); };
+$("x").onchange = $("y").onchange = guard(async () => changed(await call("/api/move", { i: picked, x: +$("x").value, y: +$("y").value })));
+$("swap").onchange = guard(async (e) => { const file = e.target.files[0]; if (file) await put(picked, file); e.target.value = ""; });
+$("add").onchange = guard(async (e) => { for (const file of [...e.target.files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) await put(-1, file); e.target.value = ""; page = Math.floor(picked / PAGE); grid(); });
+$("clear").onclick = guard(async () => { if (twice(`clear${picked}`, "再点一次清空这一帧。")) changed(await call("/api/clear", { i: picked })); });
+$("download").onclick = () => { location.href = `/frame?i=${picked}&save=1`; };
+$("export").onclick = () => { say("正在打包，图多的话要等几秒。"); location.href = "/export.zip"; };
+$("save").onclick = guard(async () => {
+  const r = await call("/api/save", {}); lib.dirty = false; title();
+  say(`已保存。${r.backup ? `原文件备份在 ${r.backup}。` : ""}${r.hd ? `停用了 ${r.hd} 张旧高清图。` : ""}重启游戏后生效。`);
+});
+$("make").onchange = guard(async (e) => {
+  const files = [...e.target.files]; if (!files.length) return;
+  say(`正在转换 ${files.length} 个文件…`);
+  const blob = await call("/api/pack", { ...options(), files: await Promise.all(files.map(async (f) => ({ name: f.name, data: await read(f) }))) });
+  save(blob, "new.Lib"); say(`转好了，new.Lib 已下载（${files.length} 个文件，${Math.ceil(blob.size / 1024)} KB）。`); e.target.value = "";
+});
+$("run").onclick = () => {
+  if (timer) { stop(); pick(picked); return; }
+  const a = actions[$("action").value]; let step = 0; $("run").textContent = "停止";
+  timer = setInterval(() => {
+    const n = a.reverse ? a.count - 1 - step : step;
+    draw(+$("offset").value + a.start + (+$("direction").value % 8) * (a.count + a.skip) + n); step = (step + 1) % Math.max(1, a.count);
+  }, Math.max(40, a.interval));
+};
+window.ondragover = window.ondrop = (e) => e.preventDefault();
+window.onbeforeunload = (e) => { if (lib?.dirty) e.preventDefault(); };
+guard(async () => { names = await call("/api/list"); list(); const state = await call("/api/state"); if (state.name) show(state); })();
+</script>
+</html>
