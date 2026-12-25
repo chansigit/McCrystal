@@ -57,6 +57,14 @@ export function findTrees(strips) {
   return trees;
 }
 
+/// <summary>The cell of the trunk, for the strip that is the middle of a tree big enough to cut; null for all else.</summary>
+// The server finds the trees in the same way: Server/MirEnvir/Woods.cs.
+export function trunkOf(library, index, x, y) {
+  const part = treeStrip(library, index);
+  if (!part || part.kind.name === "sapling" || part.strip !== part.kind.offsets.length >> 1) return null;
+  return { X: x + Math.floor(part.kind.foot[0] / 48), Y: y + Math.floor(part.kind.foot[1] / 32) };
+}
+
 /// <summary>Puts behind a tree what its strips were in front of: takes the things its crown lies over.</summary>
 // A strip had the depth of its own cell, often a few rows below the trunk's foot, where the whole tree has
 // its depth now so that players pass before and behind it rightly. A cliff between the two would cut it up.

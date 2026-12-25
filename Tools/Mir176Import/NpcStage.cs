@@ -257,6 +257,18 @@ public static class NpcStage
             });
         }
 
+        // Nor are the two station masters of Envir/Railway.txt.
+        const string station = "Railway";
+        scripts.Add(new Script(station + ".txt", "[@MAIN]\n轨道车在边界村和银杏山谷之间来回跑，不要钱。\n"
+            + "两头同时发车，一趟不到一分钟。\n车没到也不要紧，在车站等着，到了自动上车。\n \n<坐车/@ride>\n<离开/@exit>\n\n"
+            + "[@ride]\n#IF\n#ACT\nRIDE\n"));
+        foreach (var (x, y) in new[] { (322, 657), (642, 660) })
+            npcs.Add(new NPCInfo
+            {
+                Index = npcs.Count + 1, FileName = station, Name = "轨道车夫", MapIndex = mapIndex["0"],
+                Location = new System.Drawing.Point(x, y), Image = 3, ShowOnBigMap = true,
+            });
+
         int orphans = files.Count - merchants.Count + missingScripts.Count;
 
         report.AppendLine("## NPC");

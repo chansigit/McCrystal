@@ -1,3 +1,5 @@
+import { dialog } from "./ask.js";
+import { itemIcon } from "./item-icon.js";
 import { attachTip } from "./item-tip.js";
 import { applyGridMove, firstEmptySlot } from "./grid-transfer.js";
 
@@ -84,6 +86,8 @@ export class RefinePanel {
     this.render();
   }
   close() { this.reset(); }
+  /// <summary>Tells the player what went wrong once the window is gone.</summary>
+  onError(message) { console.error(message); }
   status(text) { $("refine-status").textContent = text; }
   refresh() { if (this.open_) this.render(); }
   deposit(index) {
@@ -108,9 +112,11 @@ export class RefinePanel {
     const name = row.info?.Name || "此武器";
     const cost = refineCost(row.info, this.rate);
     const quote = cost === null ? "费用由服务端从金币中扣除" : `需要 ${Number(cost).toLocaleString()} 金币`;
-    if (!window.confirm(`把 ${name} 交去修炼？${quote}。武器会离开背包若干分钟，之后回来取。`)) return;
-    this.send("RefineItem", { UniqueID: uniqueID });
-    this.status("已交出武器；到时间回来点「取回」");
+    dialog.yes(`把 ${name} 交去修炼？${quote}。武器会离开背包若干分钟，之后回来取。`, () => {
+      if (!this.open_ || !this.getUser()?.Inventory.some((item) => item?.UniqueID === uniqueID)) return;
+      this.send("RefineItem", { UniqueID: uniqueID });
+      this.status("已交出武器；到时间回来点「取回」");
+    });
   }
   check(uniqueID) {
     this.send("CheckRefine", { UniqueID: uniqueID });
@@ -141,7 +147,7 @@ export class RefinePanel {
           break;
         }
         try { applyRefineMove(user.Inventory, this.grid, type, p); }
-        catch (error) { const message = error.message; this.reset(); alert(message); return; }
+        catch (error) { const message = error.message; this.reset(); this.onError(message); return; }
         break;
       }
       default: return;
@@ -158,7 +164,7 @@ export class RefinePanel {
       const info = this.getInfo(item.ItemIndex);
       const image = document.createElement("img");
       image.alt = ""; image.draggable = false;
-      if (info) image.src = `/assets/frame?library=Items&index=${info.Image}`;
+      if (info) image.src = itemIcon(info);
       button.append(image);
       button.title = `${info?.Name || "加载中…"}${item.Count > 1 ? ` × ${item.Count}` : ""}`;
       // A disabled button gets no pointer events and keeps the plain title.
@@ -199,7 +205,7 @@ export class RefinePanel {
       button.type = "button"; button.className = "shop-row";
       button.disabled = !checking && !!row.reason;
       const image = document.createElement("img"); image.alt = ""; image.draggable = false;
-      if (row.info) image.src = `/assets/frame?library=Items&index=${row.info.Image}`;
+      if (row.info) image.src = itemIcon(row.info);
       const name = document.createElement("span");
       name.textContent = row.info?.Name || "加载中…";
       const detail = document.createElement("small");

@@ -63,28 +63,28 @@ namespace Server.MirObjects
         {
             get
             {
-                return base.CanMove && !Fishing;
+                return base.CanMove && !Fishing && Cart == null;
             }
         }
         public override bool CanWalk
         {
             get
             {
-                return base.CanMove && !Fishing;
+                return base.CanMove && !Fishing && Cart == null;
             }
         }
         public override bool CanAttack
         {
             get
             {
-                return base.CanAttack && !Fishing;
+                return base.CanAttack && !Fishing && Cart == null;
             }
         }
         protected override bool CanCast
         {
             get
             {
-                return base.CanCast && !Fishing;
+                return base.CanCast && !Fishing && Cart == null;
             }
         }
 
@@ -212,6 +212,7 @@ namespace Server.MirObjects
 
             info.Player = this;
             info.Mount = new MountInfo(this);
+            if (info.Inventory.Length < Settings.BagSize) Array.Resize(ref info.Inventory, Settings.BagSize);
 
             Connection = connection;
             Info = info;
@@ -336,6 +337,7 @@ namespace Server.MirObjects
 
         public void StopGame(byte reason)
         {
+            herbalist?.Leave();
             if (Node == null) return;
 
             if (CurrentMap != null && (CurrentMap.ValidPoint(CurrentLocation) || Afloat))
@@ -552,6 +554,9 @@ namespace Server.MirObjects
                 GroupInvitation = null;
 
             base.Process();
+            cook?.Process();
+            herbalist?.Process();
+            apothecary?.Process();
 
             if (Settings.RestedPeriod > 0 && Envir.Time > RestedTime)
             {
@@ -1159,6 +1164,9 @@ namespace Server.MirObjects
                     CurrentLocation = GetRandomPoint(40, 0, temp);
                 }
             }
+
+            // Whoever left the game in a car of the railway is at the nearer stop.
+            if (temp != null && Envir.Railway?.Off(temp, CurrentLocation) is Point stop) CurrentLocation = stop;
 
             if (temp == null || !temp.ValidPoint(CurrentLocation) && !temp.IsWater(CurrentLocation))
             {
@@ -1846,7 +1854,7 @@ namespace Server.MirObjects
 
                     Cell cell = CurrentMap.GetCell(x, y);
 
-                    if (!cell.Valid || cell.Objects == null) continue;
+                    if (cell.Objects.Count == 0) continue;
 
                     for (int i = 0; i < cell.Objects.Count; i++)
                     {
@@ -1874,7 +1882,7 @@ namespace Server.MirObjects
 
                     Cell cell = CurrentMap.GetCell(x, y);
 
-                    if (!cell.Valid || cell.Objects == null) continue;
+                    if (cell.Objects.Count == 0) continue;
 
                     for (int i = 0; i < cell.Objects.Count; i++)
                     {
@@ -3780,6 +3788,7 @@ namespace Server.MirObjects
                         break;
                     case "ADDINVENTORY":
                         {
+                            if (Info.Inventory.Length >= 86) { ReceiveChat("背包已经是最大的了。", ChatType.System); break; }
                             int openLevel = (int)((Info.Inventory.Length - 46) / 4);
                             uint openGold = (uint)(1000000 + openLevel * 1000000);
                             if (Account.Gold >= openGold)
@@ -4597,6 +4606,37 @@ namespace Server.MirObjects
         {
             if (Envir.SeaRoutes.Crossing(CurrentMap, CurrentLocation) is not { } there) return;
             if (Embark(there.Map, there.Location)) ReceiveChat($"驶入{there.Map.Info.Title}海域", ChatType.System);
+        }
+        /// <summary>The car of the railway this player is in, or null.</summary>
+        public RailCart Cart;
+        /// <summary>Gets into the car at this stop, or waits for it.</summary>
+        public void Ride()
+        {
+            if (Envir.Railway == null) ReceiveChat("轨道车停运了。", ChatType.System);
+            else Envir.Railway.Board(this);
+        }
+        /// <summary>Takes this player along some cells, each beside the last, over whatever is there.</summary>
+        public void Carry(List<Point> way, MirDirection direction)
+        {
+            if (way.Count == 0) return;
+            Moved();
+            foreach (Point next in way)
+            {
+                MirDirection dir = Functions.DirectionFromPoint(CurrentLocation, next);
+                CurrentMap.GetCell(CurrentLocation).Remove(this);
+                RemoveObjects(dir, 1);
+                CurrentLocation = next;
+                CurrentMap.GetCell(next).Add(this);
+                AddObjects(dir, 1);
+            }
+            Direction = direction;
+            Enqueue(new S.UserLocation { Direction = Direction, Location = CurrentLocation });
+            Broadcast(new S.ObjectRun { ObjectID = ObjectID, Direction = Direction, Location = CurrentLocation });
+
+            SafeZoneInfo szi = CurrentMap.GetSafeZone(CurrentLocation);
+            if (szi != null) SetBindSafeZone(szi);
+            InSafeZone = szi != null;
+            GetPlayerLocation();
         }
         /// <summary>A boatman's fare: the money goes only when the boat does.</summary>
         public void Sail(Map map, Point location, uint fare)
@@ -5934,6 +5974,15 @@ namespace Server.MirObjects
             }
             Enqueue(p);
         }
+        private Footwork footwork;
+        public Footwork Footwork => footwork ??= new Footwork(this);
+        private Cook cook;
+        public Cook Cook => cook ??= new Cook(this);
+        private Apothecary apothecary;
+        public Apothecary Apothecary => apothecary ??= new Apothecary(this);
+        private Herbalist herbalist;
+        public Herbalist Herbalist => herbalist ??= new Herbalist(this);
+
         public override void UseItem(ulong id)
         {
             S.UseItem p = new S.UseItem { UniqueID = id, Grid = MirGridType.Inventory, Success = false };
@@ -5961,11 +6010,33 @@ namespace Server.MirObjects
                 return;
             }
 
+            if (item.Info.Type == ItemType.Meat)
+            {
+                // Refused as far as the client's bag goes: roasting takes the meat out itself, when it is done.
+                Enqueue(p);
+                Cook.Use(item);
+                return;
+            }
+
             switch (item.Info.Type)
             {
                 case ItemType.Potion:
                     switch (item.Info.Shape)
                     {
+                        case Cook.MealShape:
+                            if (!Cook.Eat(item))
+                            {
+                                Enqueue(p);
+                                return;
+                            }
+                            break;
+                        case MirEnvir.Medicines.PotionShape:
+                            if (!Apothecary.Take(item))
+                            {
+                                Enqueue(p);
+                                return;
+                            }
+                            break;
                         case 0: //NormalPotion
                             PotHealthAmount = (ushort)Math.Min(ushort.MaxValue, PotHealthAmount + item.Info.Stats[Stat.HP]);
                             PotManaAmount = (ushort)Math.Min(ushort.MaxValue, PotManaAmount + item.Info.Stats[Stat.MP]);
@@ -6205,6 +6276,13 @@ namespace Server.MirObjects
                             }
                             Info.MaximumHeroCount++;
                             Array.Resize(ref Info.Heroes, Info.MaximumHeroCount);
+                            break;
+                        case Cook.FirewoodShape:
+                            if (!Cook.Kindle(item))
+                            {
+                                Enqueue(p);
+                                return;
+                            }
                             break;
                         case 15: //Increase Hero Inventory
                             ReceiveChat(GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.MustBeUsedOnHero), ChatType.Hint);
@@ -8063,6 +8141,10 @@ namespace Server.MirObjects
             if (Dead) return;
 
             key = key.ToUpper();
+
+            if (Footwork.Command(key) || Cook.Command(objectID, key) || Herbalist.Command(objectID, key) || Apothecary.Command(objectID, key)) return;
+            // A click on the car itself, whatever it asks for.
+            if (Envir.Railway?.Carts.Any(cart => cart.ObjectID == objectID) == true) { Ride(); return; }
 
             for (int i = 0; i < CurrentMap.NPCs.Count; i++)
             {

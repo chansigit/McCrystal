@@ -32,7 +32,7 @@ namespace Server.MirObjects.Monsters
                     {
                         if (player.CanGainItem(_drops[i]))
                         {
-                            player.GainItem(_drops[i]);
+                            player.GainFound(_drops[i]);
                             _drops.RemoveAt(i);
                         }
                     }

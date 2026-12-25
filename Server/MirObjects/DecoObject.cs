@@ -4,7 +4,7 @@ using S = ServerPackets;
 
 namespace Server.MirObjects
 {
-    public sealed class DecoObject : MapObject
+    public class DecoObject : MapObject
     {
         public override ObjectType Race
         {

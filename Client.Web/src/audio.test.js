@@ -42,5 +42,10 @@ test("Map music loops separately from effects, reuses the same track and honours
     assert.equal(audio.music.src, "");
     assert.equal(audio.music.paused, true);
     assert.equal(audio.active.size, 0);
+    const kept = {}, storage = { getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; } };
+    const before = new GameAudio(storage);
+    before.volume = 0.8; before.muted = true; before.keep();
+    const after = new GameAudio(storage);
+    assert.deepEqual([after.volume, after.muted], [0.8, true]);
   } finally { Object.assign(globalThis, original); }
 });

@@ -619,7 +619,7 @@ namespace Server.MirEnvir
         {
             if (agent.RefusedGear.Contains(info.Index)) return false;
             if (!info.RequiredClass.HasFlag((RequiredClass)(1 << (int)player.Class))) return false;
-            if (!info.RequiredGender.HasFlag((RequiredGender)(1 << (int)player.Gender))) return false;
+            if (!player.Suits(info)) return false;
 
             var need = info.RequiredAmount;
             var met = info.RequiredType switch

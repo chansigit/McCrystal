@@ -132,7 +132,8 @@ public static class MapStage
                 Info = info,
                 Location = new System.Drawing.Point(start.X, start.Y),
                 Size = SafeZoneRadius,
-                StartPoint = true,
+                // Every town was one, 白日门 and 苍月岛 too: a new character is from 边界村 or 银杏山谷.
+                StartPoint = start is { File: "0", X: 289, Y: 618 } or { File: "0", X: 650, Y: 631 },
             });
         }
         if (!maps.SelectMany(m => m.SafeZones).Any(z => z.StartPoint))

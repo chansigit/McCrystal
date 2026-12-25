@@ -363,6 +363,9 @@ namespace Server.MirObjects
                     CheckList.Add(new NPCChecks(CheckType.CheckPet, parts[1]));
                     break;
 
+                case "CHECKRECUT":
+                    CheckList.Add(new NPCChecks(CheckType.CheckRecut));
+                    break;
                 case "HASBAGSPACE":
                     if (parts.Length < 3) return;
 
@@ -456,6 +459,14 @@ namespace Server.MirObjects
                     string tempy = parts.Length > 3 ? parts[3] : "0";
 
                     acts.Add(new NPCActions(ActionType.Move, parts[1], tempx, tempy));
+                    break;
+
+                case "RECUT":
+                    acts.Add(new NPCActions(ActionType.Recut));
+                    break;
+
+                case "RIDE": // the car of the railway
+                    acts.Add(new NPCActions(ActionType.Ride));
                     break;
 
                 case "SAIL": // map x y fare
@@ -1515,6 +1526,12 @@ namespace Server.MirObjects
                     break;
                 case "CREDIT":
                     newValue = player.Account.Credit.ToString(CultureInfo.InvariantCulture);
+                    break;
+                case "RECUT":
+                    newValue = Tailor.TwinOfWorn(player)?.FriendlyName ?? "";
+                    break;
+                case "RECUTPRICE":
+                    newValue = Tailor.Price(player).ToString();
                     break;
                 case "ARMOUR":
                     newValue = player.Info.Equipment[(int)EquipmentSlot.Armour] != null ?
@@ -2592,6 +2609,9 @@ namespace Server.MirObjects
                         failed = !petMatch;
                         break;
 
+                    case CheckType.CheckRecut:
+                        failed = Tailor.TwinOfWorn(player) == null;
+                        break;
                     case CheckType.HasBagSpace:
                         if (!int.TryParse(param[1], out tempInt))
                         {
@@ -3122,6 +3142,14 @@ namespace Server.MirObjects
                             if (coords.X > 0 && coords.Y > 0) player.Teleport(targetmap, coords);
                             else player.TeleportRandom(200, 0, targetmap);
                         }
+                        break;
+
+                    case ActionType.Recut:
+                        Tailor.Recut(player);
+                        break;
+
+                    case ActionType.Ride:
+                        player.Ride();
                         break;
 
                     case ActionType.Sail:

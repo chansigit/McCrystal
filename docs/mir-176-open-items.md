@@ -22,6 +22,52 @@ since Crystal's AI 26 broadcasts nothing but `S.ObjectRangeAttack`.
 
 ## Built since this list was written
 
+**Hunting and roasting are ours as well.** Firewood (`柴火`, from the butchers) lights a `Campfire`: five
+sticks at a time, a minute each. A second click on one's own fire puts it out and gives back the whole
+sticks left; a click on a fire opens a window (`fire-panel.js`) where meat is put on and taken off and wood is fed. The
+client asks with `C.CallNPC` and keys such as `[@FIRE ROAST 12 40]` (`Server/MirObjects/Cook.cs`), and the
+server tells the heat and the time left with `S.SetTimer`. The native client has no such window.
+`Envir/Cooking.txt` has the recipes and times, `CookBook` the stages, which `Client.Web/src/roast.js` repeats
+and a test compares. The meat stays in the bag until it is done; burnt, it and the spice are gone. A roast's
+durability is its quality, that of the raw meat, less when it was not done to a turn; what it does and how
+long are its share of the best, which the item records. It is a potion of Shape 6 and lasts as the
+`WonderDrug` buff, shown on the character's 状态 page. Meals add up: 200 minutes is full, about twenty ordinary
+roasts, and what they do is averaged by time. Hunger costs nothing.
+
+Heat makes quality: 柴火 80%, 硬木 90%, 果木 100%, and 60% for the hearth (长明灶) that every butcher has
+(`Envir/Hearths.txt`). Only the hearth takes spices, which make up for its heat and strengthen the effect. Wood put on a
+hearth gives it the heat of that wood while it lasts, rain or not; then it is back at 60%.
+Common wood and spices are sold; the good ones come from trees (`Woods.cs`, a 伐木斧 or 青铜斧 in hand) and from
+monsters. `Woods.cs` and `trees.js` find the trunks the same way, and a test compares them.
+
+**疾跑 and 轻功** (`Server/MirObjects/Footwork.cs`, `footwork.js`) belong to every class. A sprint is three cells
+in 300 ms and costs 1% of all health a second, half a point more each second, down to a tenth of it. A leap goes
+over anything for up to 60 cells to the first good landing, for 2% and 1% more a cell cleared; not on maps without
+teleport, nor where a siege is on. There is no picture of a runner with the hands behind the back, so
+the client leans the classic one, hides the weapon and leaves shadows behind it.
+
+**Cat tools.** 多钩猫 and 钉耙猫 give up a 钩 or 钉耙 when dug at (`Envir/Carried.txt`, `Carried.cs`; 60% are whole), for the
+farming that is to come; weapon shops buy them. Whatever is dug, mined or cut goes through `HumanObject.GainFound`,
+which says "X 已获得"; the web client shows that line in green and over the player.
+
+**Pets.** A pet more than 10 cells from its master is brought to their side (14 while it fights), and so is one that
+stays more than 4 cells behind for 3 seconds (`MonsterObject.CatchUp`). Pet modes that do not follow are left alone.
+
+**Bag.** `BagSize` in Setup.ini is 126 here, six of them the belt; the native client shows only the first 80 or so.
+`FreeDress` in Setup.ini lets anyone wear any armour. `RequiredGender` is then only its cut, and whoever wears the other
+gender's is drawn with that body: the looks sent have `Globals.OtherCut` added to the shape. The hair stays the wearer's own, moved by `Tools/HairArt/shift.py`'s table to where
+the head is on that body. Tailors recut what one wears for a tenth of its price (`Tailor.cs`). The web client asks with `ask.js`, never with the browser's own boxes, which stop the game.
+
+A fire burns who steps into it for a twentieth of their health, never to death, and throws them back out.
+Monsters walk round it. It cannot be lit indoors (no sky, and at most 55 cells a side: houses, not caves), in
+narrow places or by a way to another map, so that nobody can wall people in. Rain burns the wood 3, 6 or 15
+times as fast and snow twice; in heavy rain no fire can be lit. On the wire a campfire is a fire wall with
+`Param` set, so the native client shows a fire wall's flame.
+
+`白鹿` is a `Deer` with Effect 1: it always runs. Three live on map 0 and come back in two to four hours. The
+items, the deer and the shop lines come from `Tools/Mir176Import/Extras.cs`, last, so that no imported index
+moves; `Tools/FoodArt/food.py` made the pictures. Meat no longer stacks: a stack kept one piece's quality.
+
 **Weather is ours too.** `Weather` in Setup.ini; `Envir/Weather.txt` names the maps under each sky
 and the odds, and a map not in it is indoors. `Climate` moves it on, `S.MapWeather` tells players;
 `WeatherSetting.Light` and `.Heavy` are the strength, which the native client ignores. In the web
@@ -37,6 +83,16 @@ model (`Tools/BoatArt/boat.py`, then `pack.py`), 32 headings on a sheet, drawn b
 runs on and comes round slowly on screen only (`glide`), the server's steps are as ever. Wakes and
 reflections are painted into two pictures that the water filter reads. Still empty: sea monsters,
 treasure and fishing.
+
+**The railway is ours, not 1.76's.** `Envir/Railway.txt` holds its line: 边界村 to 银杏山谷 along the
+bottom of map 0, wholly over cells nobody could walk on. Two cars start from both ends at once, pass
+each other in the middle and wait 15 s at each stop; a ride takes some 42 s and is free
+(`Server/MirEnvir/Railway.cs`, `RailCart.cs`). One gets in by a click on the car, or through the
+轨道车夫 (`NpcStage.cs`), who also puts one on the list for the next car. Standing on a track cell is
+what being in a car means; whoever logs in there is put at the nearer stop. The web client reads the
+line from `/assets/railway` and draws the track, the double track in the middle, the bridge and the
+cars (`src/railway.js`, `src/rail-art.js`; pictures by `Tools/RailArt/rail.py`, then `pack.py`). The
+native client moves the riders but draws neither track nor car.
 
 **挖矿 (mining) works.** Nothing ever came out of the rock: `Configs/Mines.ini` named the
 ores in English (`GoldOre`), which matched no item here, and the browser client had no way
@@ -210,8 +266,9 @@ typo that reads only one way.
 - **Casting range** is 13 cells for every spell instead of Crystal's 9, at the user's request.
 - **Settings edited while the server ran** were written over on shutdown, which is how `DropRate`
   went back to 0.5 once. `Server.Console` now leaves an edited `Setup.ini` alone.
-- **Start points**: `StartPoint.txt` includes every town, so a new character may start in
-  白日门. Left as it is until decided.
+- **Start points**: decided. `StartPoint.txt` includes every town, but only 边界村 and 银杏山谷 are
+  start points in the pack (`MapStage.cs`); a new character gets one of them at random. The other
+  towns are still safe zones.
 - **Amulets** carried 1.76's Shape 5 and `GetAmulet` looks for 0, so every spell that burns one
   failed. `ItemStage` writes 0 now.
 - **Summoned monsters** go by the names in `Setup.ini`, which were Crystal's English ones, so
@@ -288,6 +345,32 @@ The 景物 switch in the top bar goes back to the classic art at any time.
   two cells of a run: 11 ms at 5120x2660, from 21. `warm.js` builds the shaders at the login screen; a new filter has to be
   added to `World.warmUp`, or the game stands still for a second or more when it is first drawn. Measure with
   `gl.readPixels` after many frames; frame rates without vsync are too noisy.
+
+### Herbs and the valley
+
+- **The book.** `Envir/Herbal.txt` is the grass volumes of 《本草纲目》, 460 herbs with class, warmth, tastes, poison and a line
+  of text, read by `Tools/Herbal/read.py` from the pages of zh.wikisource (punctuation CC BY-SA, named in the panel).
+  **A herb's number never changes:** a character's finds are `Info.Flags[1000 + number]`. Flags below 1000 belong to
+  scripts and quests. The list of names without a text (有名未用) is not in it.
+- **What grows.** `Envir/Herbs.txt`: 40 herbs, 35 of them only in 毒蛇山谷 (map 2) and five on map 0 as well. To open more, add lines, a drawing in
+  `Tools/HerbArt/herbs.py`, and run the importer, which makes the items (last in the table, so no number moves).
+- **Picking** (`Herbs.cs`, `HerbPlant.cs`, `Herbalist.cs`; `herbs.js`, `herbal.js`): plants are `ObjectDeco` packets with an
+  Image from 10000 up, asked for with `[@PICK]` and `[@HERBAL]`, so there is no new packet. The native client cannot draw or pick them.
+  A herb without poison is a spice at a hearth; a poisonous one (Shape 42) is treated first and is then Shape 43.
+- **Medicines** (`Medicines.cs`, `Apothecary.cs`; `apothecary.js`): made at the old herbalist's stove from `Envir/Medicines.txt`, which
+  the importer reads as well. Players get riddles, and hints when they come near; a recipe goes to the client only once it is found out
+  (`Info.Flags[1600 + number]`, so those numbers never change either). A medicine is a potion of Shape 7: the stronger takes the place of the weaker,
+  the same draws it out to an hour at most. The old 神水 (Shape 3) do not keep to that: one drunk after a strong medicine still draws it out.
+- **The ground of map 2** is ours: `Tools/MapArt/valley.py` lays turf and digs pools in the original and checks that no way is cut.
+  Maps are not in the repository, so `MapArt/2.ground` holds only the changes and `install.sh` lays them (`ground.py`). The importer
+  leaves a `2.map` that is there alone. In the web client `herbs.js` adds flowers, reeds and lotus, and `pondEdge` gives the pools a soft
+  shore; the native client shows the pools with square edges.
+
+## Tools
+
+- **`Tools/LibTool`** reads and writes `.Lib` files, on the command line and in a browser; `LibraryEditor` needs Windows.
+  All 1,440 libraries of the client come back byte for byte. The web client prefers `Data/HD`, so the tool puts the HD
+  pictures of changed frames aside.
 
 ## Optional polish
 

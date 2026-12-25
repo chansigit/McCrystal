@@ -270,6 +270,14 @@ namespace Server.MirEnvir
         /// <summary>The weather, or null when the server has none.</summary>
         public Climate Climate => !Settings.Weather ? null : climate ??= new Climate(
             Path.Combine(Settings.EnvirPath, "Weather.txt"), new Random(Random.Next(int.MaxValue)), Time);
+        private CookBook cookBook;
+        public CookBook CookBook => cookBook ??= new CookBook(Path.Combine(Settings.EnvirPath, "Cooking.txt"), name => GetItemInfo(name));
+        /// <summary>The railway of the pack, or null.</summary>
+        public Railway Railway;
+        public Herbs Herbs;
+        public Medicines Medicines;
+        private Carried carried;
+        public Carried Carried => carried ??= new Carried(Path.Combine(Settings.EnvirPath, "Carried.txt"), GetItemInfo);
         private SeaRoutes seaRoutes;
         public SeaRoutes SeaRoutes => seaRoutes ??= new SeaRoutes(Path.Combine(Settings.EnvirPath, "SeaRoutes.txt"), name => GetMapByNameAndInstance(name));
         public LinkedList<MapObject> Objects = new LinkedList<MapObject>();
@@ -2252,6 +2260,7 @@ namespace Server.MirEnvir
 
                             AdjustLights();
                             Climate?.Process(Time, TellWeather);
+                            Herbs?.Process();
 
                             lock (Connections)
                             {
@@ -3729,6 +3738,11 @@ namespace Server.MirEnvir
             DefaultNPC = NPCScript.GetOrAdd((uint)Random.Next(1000000, 1999999), Settings.DefaultNPCFilename, NPCScriptType.AutoPlayer);
             MonsterNPC = NPCScript.GetOrAdd((uint)Random.Next(2000000, 2999999), Settings.MonsterNPCFilename, NPCScriptType.AutoMonster);
             RobotNPC = NPCScript.GetOrAdd((uint)Random.Next(3000000, 3999999), Settings.RobotNPCFilename, NPCScriptType.Robot);
+
+            Railway = Railway.Load(Path.Combine(Settings.EnvirPath, "Railway.txt"), name => GetMapByNameAndInstance(name));
+            Herbs = new Herbs(Settings.EnvirPath, name => GetMapByNameAndInstance(name), name => GetItemInfo(name));
+            Medicines = new Medicines(Path.Combine(Settings.EnvirPath, "Medicines.txt"), name => GetItemInfo(name));
+            Campfire.LightHearths(Path.Combine(Settings.EnvirPath, "Hearths.txt"), name => GetMapByNameAndInstance(name));
 
             MessageQueue.Enqueue(GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.EnvirStarted));           
 

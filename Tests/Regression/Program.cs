@@ -47,7 +47,17 @@ var tests = new (string Name, Action Run)[]
     ("Teleport lands on the farthest free cell before a wall", TeleportLanding),
     ("Superman takes no poison", SupermanPoison),
     ("A pond is not the sea", SeaReaches),
-    ("Weather sets in lightly, and is told once", WeatherChanges)
+    ("Pets are brought along when left behind", PetsKeepUp),
+    ("The railway keeps its timetable", Trains),
+    ("Weather sets in lightly, and is told once", WeatherChanges),
+    ("Meat goes from raw to burnt, and recipes name real items", Cooking),
+    ("Herbs are in the book, come up in their weather and are pulled at the right moment", HerbsGrow),
+    ("Herbs make medicines, and a medicine lasts no longer than it should", Medicines),
+    ("A stomach fills up slowly, and averages what is in it", Meals),
+    ("A fire is as hot as its wood, and a tree has only so much of it", FiresAndWood),
+    ("A leap clears what is ahead and costs by it, and a sprint costs more the longer it goes", Leaps),
+    ("A body gives up what it carried once", CatTools),
+    ("A tailor knows the same armour in the other cut", Recuts)
 };
 
 int failed = 0;
@@ -501,6 +511,237 @@ static void WeatherChanges()
     Check(told == 1 && climate.Over("0") == WeatherSetting.Fog && climate.Over("D001") == WeatherSetting.None);
 }
 
+static void Cooking()
+{
+    ItemInfo raw = Item("肉"), meal = Item("烤肉"), other = Item("干肉");
+    static ItemInfo Item(string name) => new() { Name = name };
+    string file = Path.GetTempFileName();
+    File.WriteAllText(file, "; raw meal seconds minutes\n肉 烤肉 14 20\n烤肉 nothing 9 9\n干肉 肉 soon 9\n");
+    var book = new Server.MirEnvir.CookBook(file, name => new[] { raw, meal, other }.FirstOrDefault(i => i.Name == name));
+    File.Delete(file);
+    Check(book.For(raw) is { Seconds: 14 } dish && dish.Meal == meal && book.Minutes(meal) == 20);
+    Check(book.For(meal) == null && book.For(other) == null);
+    Check(Server.MirEnvir.CookBook.Share(20, 0.56) == 11 && Server.MirEnvir.CookBook.Share(7, 0.01) == 1 && Server.MirEnvir.CookBook.Share(0, 1) == 0);
+
+    var stages = Enumerable.Range(0, 1500).Select(i => Server.MirEnvir.CookBook.At(i * 10, 14)).ToList();
+    Check(stages[0] == Server.MirEnvir.CookBook.Doneness.Raw && stages[^1] == Server.MirEnvir.CookBook.Doneness.Burnt);
+    Check(stages.Where((s, i) => i == 0 || s != stages[i - 1]).SequenceEqual(new[]
+    {
+        Server.MirEnvir.CookBook.Doneness.Raw, Server.MirEnvir.CookBook.Doneness.Done, Server.MirEnvir.CookBook.Doneness.Perfect,
+        Server.MirEnvir.CookBook.Doneness.Done, Server.MirEnvir.CookBook.Doneness.Burnt
+    }));
+
+    int[] burn = new[] { WeatherSetting.None, WeatherSetting.Fog, WeatherSetting.Snow, WeatherSetting.Rain | WeatherSetting.Light,
+        WeatherSetting.Rain, WeatherSetting.Rain | WeatherSetting.Heavy }.Select(Campfire.Burn).ToArray();
+    Check(burn.SequenceEqual(new[] { 1, 1, 2, 3, 6, 15 }));
+    Check(Campfire.Harm(200, 200) == 10 && Campfire.Harm(15, 15) == 1 && Campfire.Harm(4, 200) == 3 && Campfire.Harm(1, 200) == 0);
+}
+
+static void Meals()
+{
+    // Not in the cookbook, so the best of it lasts a minute.
+    static UserItem Meal(int recovery, ushort quality) =>
+        new(new ItemInfo { Durability = 10000, Stats = new Stats { [Stat.HealthRecovery] = recovery } }) { CurrentDura = quality, MaxDura = 10000 };
+    if (Server.MirEnvir.Envir.Main.BuffInfoList.Count == 0) Server.MirEnvir.Envir.Main.BuffInfoList.AddRange(BuffInfo.Load());
+    var player = new TestMeal { Info = new CharacterInfo() };
+    Buff Fed() => player.HasBuff(BuffType.WonderDrug, out Buff buff) ? buff : null;
+    long minute = Server.Settings.Minute;
+    Check(player.Cook.Eat(Meal(10, 5000)) && Fed().ExpireTime == minute && Fed().Stats[Stat.HealthRecovery] == 5);
+    Check(player.Cook.Eat(Meal(10, 9000)) && Fed().ExpireTime == 2 * minute);          // one on top of the other
+    Check(Fed().Stats[Stat.HealthRecovery] == 7 && Fed().Values[1] == 90);              // and the average of both
+    int eaten = 2;
+    while (eaten < 1000 && player.Cook.Eat(Meal(10, 5000))) eaten++;
+    Check(eaten == 200 && Fed().ExpireTime == Cook.Full);                               // no book of recipes here: a minute each
+    Check(Fed().Stats[Stat.HealthRecovery] == 5);                                       // many small steps do not drift
+
+    // An ordinary piece of meat, 5 of 10, lasts 10 minutes: it takes twenty to be full.
+    var named = new Dictionary<string, ItemInfo>();
+    var book = new Server.MirEnvir.CookBook(Path.Combine(PackEnvir(), "Cooking.txt"), name => named.TryGetValue(name, out ItemInfo info) ? info : named[name] = new ItemInfo { Name = name });
+    Check(Cook.Full / (book.Minutes(named["烤肉"]) * 0.5 * minute) >= 20);
+
+    // A spice makes more of the meat, and adds its own.
+    UserItem roast = Meal(10, 8000);
+    Cook.Season(roast, new ItemInfo { Effect = 2, Stats = new Stats { [Stat.MaxDC] = 3 } });
+    Check(roast.AddedStats[Stat.HealthRecovery] == 5 && roast.AddedStats[Stat.MaxDC] == 2);
+}
+
+static string PackEnvir()
+{
+    for (string at = AppContext.BaseDirectory; at != null; at = Path.GetDirectoryName(at))
+        if (Directory.Exists(Path.Combine(at, "Packs", "mir-176", "Envir"))) return Path.Combine(at, "Packs", "mir-176", "Envir");
+    throw new DirectoryNotFoundException("Packs/mir-176");
+}
+
+static void FiresAndWood()
+{
+    ItemInfo Wood(byte grade) => new() { Name = "wood" + grade, Type = ItemType.Scroll, Shape = Cook.FirewoodShape, Effect = grade };
+    ItemInfo plain = Wood(0), hard = Wood(1), fruit = Wood(2);
+    var fire = new Campfire(null, new Point(5, 5), 1);
+    fire.Feed(fruit, 5);
+    Check(fire.Heat == 1);
+    fire.Feed(plain, 5);
+    Check(Math.Abs(fire.Heat - 0.9) < 1e-9 && fire.Left == 10);
+    fire.Consume(5 * Campfire.Stick + 1);                                               // the poor wood goes first
+    Check(fire.Heat == 1 && fire.Left == 4 && fire.Unburnt.Single() == (fruit, 4));
+    var hearth = new Campfire(null, new Point(5, 5));
+    Check(hearth.Hearth && hearth.Blocking && hearth.Heat < Campfire.HeatOf(plain) && !fire.Blocking);
+    hearth.Feed(fruit, 2);                                                              // wood makes it hot, and it outlasts the wood
+    Check(hearth.Heat == Campfire.HeatOf(fruit) && hearth.Left == 2);
+    hearth.Consume(2 * Campfire.Stick);
+    Check(hearth.Fuel == 0 && hearth.Heat == Campfire.HearthHeat);
+    Check(Campfire.HeatOf(plain) < Campfire.HeatOf(hard) && Campfire.HeatOf(hard) < Campfire.HeatOf(fruit));
+
+    // The best meat: over fruit wood it is best, over the hearth with a rare spice its effect is strongest.
+    double open = Server.MirEnvir.CookBook.Finish(1, 1, true, 0, 0.5), spiced = Server.MirEnvir.CookBook.Finish(1, Campfire.HearthHeat, true, 2, 0.5);
+    Check(open > spiced && spiced * Server.MirEnvir.CookBook.Zest(2) > open);
+    Check(Server.MirEnvir.CookBook.Finish(0.5, 1, true, 0, 0) < Server.MirEnvir.CookBook.Finish(0.5, 1, true, 0, 1));
+
+    var woods = new Server.MirEnvir.Woods();
+    woods.See(20, 30, 0, 1380); woods.See(40, 40, 3, 1380); woods.See(50, 50, 0, 1377);  // another library; not the middle strip
+    Check(woods.Count == 1 && woods.At(new Point(20, 25)) != null && woods.At(new Point(21, 26)) != null && woods.At(new Point(22, 25)) == null);
+    var tree = woods.At(new Point(20, 25));
+    int sticks = 0;
+    for (int blow = 0; blow < 100; blow++) if (Server.MirEnvir.Woods.Cut(tree, 0, _ => 0) >= 0) sticks++;
+    Check(sticks == Server.MirEnvir.Woods.Sticks && Server.MirEnvir.Woods.Cut(tree, 1, _ => 0) == null);
+    Check(Server.MirEnvir.Woods.Cut(tree, Server.MirEnvir.Woods.Regrowth, _ => 99) == -1);
+    Check(Server.MirEnvir.Woods.Cut(tree, Server.MirEnvir.Woods.Regrowth, most => most == 100 ? 34 : 0) == 0);
+}
+
+static void Leaps()
+{
+    // '#' is a wall, 'x' ground that cannot be landed on; the player stands before the first.
+    static Footwork.Flight Plan(string ahead, int wanted) =>
+        Footwork.Plan(wanted, at => at <= ahead.Length && ahead[at - 1] != '#', at => ahead[at - 1] == '.');
+    Check(Plan("......", 4) == new Footwork.Flight(4, 0));
+    Check(Plan(".###..", 1) == new Footwork.Flight(5, 3));                              // a wall near by is cleared, asked or not
+    Check(Plan("#####xx.", 2) == new Footwork.Flight(8, 5));
+    Check(Plan("....##..", 2) == new Footwork.Flight(2, 0) && Plan("....##..", 5) == new Footwork.Flight(7, 2));
+    Check(Plan(new string('#', 45) + "..", 9) == new Footwork.Flight(46, 45));
+    Check(Plan(new string('#', 60) + "..", 9) == null && Plan("....", 9) == null);
+    Check(Footwork.Price(new(4, 0)) < Footwork.Price(new(6, 2)) && Footwork.Price(new(46, 45)) < 0.5);
+    Check(Footwork.Price(new(20, 0)) > Footwork.Price(new(6, 0)));                      // no free travel over open ground
+    Check(Footwork.Drain(0) == 0.01 && Footwork.Drain(10_000) > 5 * Footwork.Drain(0));
+}
+
+static void CatTools()
+{
+    ItemInfo rake = new() { Index = 7, Name = "钉耙", Type = ItemType.Weapon, Durability = 10000, StackSize = 1 };
+    string file = Path.GetTempFileName();
+    File.WriteAllText(file, "; monster item percent\n钉耙猫 钉耙 60\n钉耙猫王 钉耙 101\n多钩猫 钉耙 none\n鹿 nothing 1\n");
+    var carried = new Server.MirEnvir.Carried(file, name => name == rake.Name ? rake : null);
+    File.Delete(file);
+    Check(carried.By(new MonsterInfo { Name = "钉耙猫" }) == (rake, 60) && carried.By(new MonsterInfo { Name = "钉耙猫王" }) == null);
+    Check(carried.By(new MonsterInfo { Name = "多钩猫" }) == null && carried.By(new MonsterInfo { Name = "鹿" }) == null);
+}
+
+static void Recuts()
+{
+    ItemInfo Robe(int index, RequiredGender cut, short shape, uint price) =>
+        new() { Index = index, Name = "robe" + index, Type = ItemType.Armour, RequiredGender = cut, Shape = shape, Price = price };
+    ItemInfo his = Robe(1, RequiredGender.Male, 3, 100), hers = Robe(2, RequiredGender.Female, 3, 100), cheap = Robe(3, RequiredGender.Female, 3, 5),
+        other = Robe(4, RequiredGender.Female, 4, 100), all = Robe(5, RequiredGender.None, 3, 100);
+    ItemInfo[] list = { all, other, cheap, hers, his };
+    Check(Tailor.Twin(his, list) == hers && Tailor.Twin(hers, list) == his);
+    Check(Tailor.Twin(all, list) == null && Tailor.Twin(null, list) == null && Tailor.Twin(his, new[] { other }) == null);
+}
+
+static void Trains()
+{
+    var line = Server.MirEnvir.Railway.Line(new[] { new Point(0, 0), new Point(4, 2), new Point(4, 5) });
+    Check(line.Count == 8 && line[0] == new Point(0, 0) && line[^1] == new Point(4, 5));
+    for (int i = 1; i < line.Count; i++) Check(Functions.MaxDistance(line[i - 1], line[i]) == 1);
+
+    const int cells = 100;
+    long wait = Server.MirEnvir.Railway.Wait, trip = 33 * Server.MirEnvir.Railway.StrideTime, last = 0;
+    int At(long time) => Server.MirEnvir.Railway.Timetable(time, cells).At;
+    Check(Server.MirEnvir.Railway.Timetable(0, cells) == (0, wait) && At(wait - 1) == 0 && At(wait) == 3);
+    Check(At(wait + trip) == 99 && At(2 * wait + trip - 1) == 99 && At(2 * (wait + trip)) == 0);
+    for (long t = 0; t < 2 * (wait + trip); t += 50)
+    {
+        Check(Math.Abs(At(t) - last) <= Server.MirEnvir.Railway.Stride); // it never jumps
+        last = At(t);
+    }
+}
+
+static void HerbsGrow()
+{
+    var book = Server.MirEnvir.Herbs.Read(File.ReadLines(Path.Combine(PackEnvir(), "Herbal.txt"))).ToDictionary(h => h.Name);
+    Check(book.Count > 440 && book.Values.Select(h => h.Number).Distinct().Count() == book.Count);
+    Check(book.Values.All(h => h.Number > 0 && Server.MirEnvir.Herbs.FirstFlag + h.Number < Globals.FlagIndexCount));
+    Check(book["钩吻"].Toxic == Server.MirEnvir.Herbs.Poison.Poisonous && book["附子"].Toxic == Server.MirEnvir.Herbs.Poison.Deadly && book["人参"].Toxic == Server.MirEnvir.Herbs.Poison.None);
+    foreach (string line in File.ReadLines(Path.Combine(PackEnvir(), "Herbs.txt")).Where(l => l.Length > 0 && l[0] != ';'))
+    {
+        string[] p = line.Split(' ');
+        Check(p.Length == 7 && book.ContainsKey(p[0]) && "林草荒水崖树野".Contains(p[3]) && "常雨雾晴夜".Contains(p[4]));
+        Check(int.Parse(p[2]) > 0 && int.Parse(p[5]) is >= 1 and <= 3 && int.Parse(p[6]) > 0);
+    }
+
+    bool Up(string when, WeatherSetting weather, LightSetting light = LightSetting.Day) => Server.MirEnvir.Herbs.Up(when, weather, light);
+    Check(Up("常", WeatherSetting.Snow) && Up("雨", WeatherSetting.Rain | WeatherSetting.Heavy) && !Up("雨", WeatherSetting.Fog));
+    Check(Up("雾", WeatherSetting.Fog) && Up("晴", WeatherSetting.None) && !Up("晴", WeatherSetting.Rain));
+    Check(Up("夜", WeatherSetting.None, LightSetting.Night) && !Up("夜", WeatherSetting.None));
+
+    int Yield(Server.MirEnvir.CookBook.Doneness stage, int rare) => Herbalist.Yield(stage, rare);
+    Check(Yield(Server.MirEnvir.CookBook.Doneness.Perfect, 1) == 2 && Yield(Server.MirEnvir.CookBook.Doneness.Perfect, 3) == 1);
+    Check(Yield(Server.MirEnvir.CookBook.Doneness.Done, 2) == 1 && Yield(Server.MirEnvir.CookBook.Doneness.Raw, 1) == 0 && Yield(Server.MirEnvir.CookBook.Doneness.Burnt, 1) == 0);
+}
+
+static void Medicines()
+{
+    string file = Path.Combine(PackEnvir(), "Medicines.txt");
+    var named = new Dictionary<string, ItemInfo>();
+    ItemInfo Item(string name) => named.TryGetValue(name, out var info) ? info : named[name] = new ItemInfo { Name = name };
+    var stove = new Server.MirEnvir.Medicines(file, Item);
+    var lines = Server.MirEnvir.Medicines.Read(File.ReadLines(file)).ToList();
+    Check(stove.All.Count == lines.Count && lines.Select(l => l.Number).Distinct().Count() == lines.Count);
+    Check(lines.All(l => l.Number > 0 && Server.MirEnvir.Medicines.FirstFlag + l.Number < Globals.FlagIndexCount && l.Herbs.Length is >= 2 and <= Server.MirEnvir.Medicines.Most));
+    Check(lines.All(l => l.Does.All(d => d.What == "Cure" || Enum.TryParse<Stat>(d.What, out _))));
+    // Every herb that is asked for grows somewhere, and the poisonous ones are asked for treated.
+    var growing = File.ReadLines(Path.Combine(PackEnvir(), "Herbs.txt")).Where(l => l.Length > 0 && l[0] != ';').Select(l => l.Split(' ')[0]).Append("蛇胆").ToHashSet();
+    var book = Server.MirEnvir.Herbs.Read(File.ReadLines(Path.Combine(PackEnvir(), "Herbal.txt"))).ToDictionary(h => h.Name);
+    foreach (string herb in lines.SelectMany(l => l.Herbs))
+    {
+        bool treated = herb.StartsWith(Server.MirEnvir.Medicines.Treated);
+        string name = treated ? herb[1..] : herb;
+        Check(growing.Contains(name) && (name == "蛇胆" || treated == (book[name].Toxic >= Server.MirEnvir.Herbs.Poison.Poisonous)));
+    }
+
+    Server.MirEnvir.Medicines.Match Try(params string[] herbs) => stove.Try(herbs.Select(Item).ToHashSet()).Match;
+    Check(stove.All.All(m => stove.Try(m.Herbs.ToHashSet()).Medicine == m));
+    Check(Try("甘草", "桔梗") == Server.MirEnvir.Medicines.Match.Right && Try("麻黄", "甘草") == Server.MirEnvir.Medicines.Match.Missing);
+    Check(Try("甘草", "桔梗", "艾") == Server.MirEnvir.Medicines.Match.TooMany && Try("甘草", "艾") == Server.MirEnvir.Medicines.Match.OneWrong);
+    Check(Try("艾", "葛") == Server.MirEnvir.Medicines.Match.Nothing && Try("制附子", "制半夏") == Server.MirEnvir.Medicines.Match.Clash);
+    Check(Apothecary.Treat(Server.MirEnvir.CookBook.Doneness.Perfect, 5) == 5 && Apothecary.Treat(Server.MirEnvir.CookBook.Doneness.Done, 5) == 3
+        && Apothecary.Treat(Server.MirEnvir.CookBook.Doneness.Burnt, 5) == 0);
+
+    if (Server.MirEnvir.Envir.Main.BuffInfoList.Count == 0) Server.MirEnvir.Envir.Main.BuffInfoList.AddRange(BuffInfo.Load());
+    var player = new TestMeal { Info = new CharacterInfo() };
+    UserItem Medicine(int much, ushort minutes)
+    {
+        var info = new ItemInfo { Type = ItemType.Potion, Shape = 7, Durability = minutes };
+        info.Stats[Stat.MaxDC] = much;
+        return new UserItem(info);
+    }
+    Buff Now() { player.HasBuff(BuffType.Impact, out Buff buff); return buff; }
+    long minute = Server.Settings.Minute;
+    Check(player.Apothecary.Take(Medicine(3, 10)) && Now().ExpireTime == 10 * minute && Now().Stats[Stat.MaxDC] == 3);
+    Check(player.Apothecary.Take(Medicine(3, 10)) && Now().ExpireTime == 20 * minute);
+    Check(player.Apothecary.Take(Medicine(6, 12)) && Now().ExpireTime == 12 * minute && Now().Stats[Stat.MaxDC] == 6);  // the stronger takes its place
+    Check(!player.Apothecary.Take(Medicine(3, 10)) && Now().ExpireTime == 12 * minute);                                  // and the weaker does nothing
+    int taken = 0;
+    while (taken < 100 && player.Apothecary.Take(Medicine(6, 12))) taken++;
+    Check(Now().ExpireTime <= Apothecary.Longest && taken == 4);
+    Check(!player.Apothecary.Take(new UserItem(new ItemInfo { Type = ItemType.Potion, Shape = 7, Effect = 1 })));
+}
+
+static void PetsKeepUp()
+{
+    Check(!MonsterObject.TooFar(10, false, 0) && MonsterObject.TooFar(11, false, 0));
+    Check(!MonsterObject.TooFar(14, true, 99999) && MonsterObject.TooFar(15, true, 0)); // a fight is let finish
+    Check(!MonsterObject.TooFar(5, false, 2999) && MonsterObject.TooFar(5, false, 3000)); // stuck behind a wall
+    Check(!MonsterObject.TooFar(4, false, 99999));
+}
+
 static void SeaReaches()
 {
     bool Pond(Point p) => p.X is >= 0 and < 5 && p.Y is >= 0 and < 5;
@@ -526,6 +767,13 @@ sealed class TestPlayer : PlayerObject
 {
     public List<Packet> Packets { get; } = new();
     public override void Enqueue(Packet packet) => Packets.Add(packet);
+}
+
+sealed class TestMeal : PlayerObject
+{
+    public override Buff AddBuff(BuffType type, MapObject owner, int duration, Stats stats, bool refreshStats, bool updateOnly, params int[] values) =>
+        base.AddBuff(type, owner, duration, stats, false, updateOnly, values); // there are no tables to work the stats out from
+    public override void Enqueue(Packet packet) { }
 }
 
 sealed class TestHuman : HumanObject

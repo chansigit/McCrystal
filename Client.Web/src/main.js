@@ -18,6 +18,7 @@ import {
   Handshake,
   Search,
   HeartHandshake,
+  Leaf,
   Shield,
 } from "lucide";
 import { weatherName } from "./weather.js";
@@ -31,7 +32,7 @@ import { uiScale } from "./ui-scale.js";
 import { makeDraggable } from "./drag.js";
 import { GameAudio } from "./audio.js";
 import { castSounds, swingSound } from "./spell-sounds.js";
-import { mineInterval, holdsPickaxe, mineHitEffect, MINE_EFFECT, MINE_SOUND } from "./mining.js";
+import { mineInterval, holdsAxe, holdsPickaxe, mineHitEffect, MINE_EFFECT, MINE_SOUND } from "./mining.js";
 import { chatCommand, ChatHistory } from "./chat.js";
 import { NPCDialog } from "./npc.js";
 import { Shop } from "./shop.js";
@@ -43,6 +44,8 @@ import { PlayerTrade } from "./player-trade.js";
 import { GroupPanel } from "./group.js";
 import { GuildPanel } from "./guild.js";
 import { RelationPanel } from "./relations.js";
+import { HerbalPanel } from "./herbal.js";
+import { ApothecaryPanel } from "./apothecary.js";
 import { BuffBar } from "./buffs.js";
 import { RefinePanel } from "./refine.js";
 import { StorageUI } from "./storage.js";
@@ -57,6 +60,11 @@ import { itemUseSound, itemGainSound } from "./item-sounds.js";
 import { INTRO_MUSIC, SELECT_MUSIC, LOGIN_EFFECT, registrationData, playDoor, preloadDoor } from "./classic-login.js";
 import { goldImage, beginAttackAnimation } from "./entity-presentation.js";
 import { attackAction, rangeAttackAction, stonedAtSpawn, playerAttackAction } from "./entity-action.js";
+import { RoastBar } from "./roast.js";
+import { close as closeQuestion } from "./ask.js";
+import { Footwork, STRIDE, STRIDE_TIME, aim, airtime, height } from "./footwork.js";
+import { FirePanel } from "./fire-panel.js";
+import { MEAL_BUFF, MealPanel } from "./meal.js";
 import { spellObject, SPELL_OBJECT_SOUNDS } from "./spell-object.js";
 const spellObjectSound = (spell) => SPELL_OBJECT_SOUNDS[spell] ?? spellObject(spell)?.sound ?? null;
 
@@ -80,6 +88,7 @@ const icons = {
   Handshake,
   Search,
   HeartHandshake,
+  Leaf,
   Shield,
 };
 createIcons({ icons });
@@ -133,11 +142,20 @@ const characterStats = new CharacterStats(() => state.user, () => state.items);
 // starting empty is starting correct.
 const playerTrade = new PlayerTrade(() => state.user, (index) => state.items.get(index), send);
 const group = new GroupPanel(() => state.user, send);
+const herbBar = new RoastBar(() => { if (state.digging != null) send("CallNPC", { ObjectID: state.digging, Key: "[@PICK]" }); },
+  $("herb-bar"), undefined, "herb", { raw: "松土…", done: "根露出来了", perfect: "就是现在，起！", burnt: "挖过头了" });
+const brewBar = new RoastBar(() => apothecary.ask("OFF"), $("brew-bar"), undefined, "brew", { raw: "还没到火候…", done: "药香出来了", perfect: "火候正好！", burnt: "煎干了" });
+const apothecary = new ApothecaryPanel({ getUser: () => state.user, getInfo: (index) => state.items.get(index), getEntity: (id) => world.entities.get(id), send, bar: brewBar });
+const herbalPanel = new HerbalPanel({ send, getUser: () => state.user });
 const relations = new RelationPanel(() => state.user, send);
 const guild = new GuildPanel(() => state.user, (index) => state.items.get(index), send,
   (message) => send("Chat", { Message: message, LinkedItems: [] }), () => updateInventory());
 const buffBar = new BuffBar(() => state.user);
+const meal = new MealPanel(() => buffBar.buffs.get(MEAL_BUFF), (index) => state.items.get(index)?.Name);
+inventory.isGround = (target) => target === world.app?.canvas;
+const roast = new RoastBar(() => firePanel.open ? firePanel.ask("OFF") : inventory.takeOffFire());
 const refine = new RefinePanel(() => state.user, (index) => state.items.get(index), send);
+refine.onError = (message) => addMessage(message, 2);
 const storage = new StorageUI(() => state.user, (index) => state.items.get(index), send);
 // 查看装备. The server answers C.Inspect with the whole of someone's equipment, which is
 // the one thing about another player 1.76 lets you look at.
@@ -163,6 +181,8 @@ const world = new World($("game"), (point, entity, running, forced, harvesting) 
   }
   if (!running && entity?.kind === "npc") {
     state.path = []; state.destination = null; state.pickupTarget = false;
+    // A click on the car of the railway is for getting in.
+    if (world.isCar(entity)) { send("CallNPC", { ObjectID: entity.ObjectID, Key: "[@RIDE]" }); return; }
     npc.open(entity);
     return;
   }
@@ -173,6 +193,34 @@ const world = new World($("game"), (point, entity, running, forced, harvesting) 
     state.running = false;
     state.pickupTarget = false;
     state.nextChase = 0;
+    return;
+  }
+  // A click on a fire goes up to it, not into it, and opens its window.
+  const fire = !running && !entity && world.fireAt(point);
+  if (fire) {
+    state.path = world.path(fire.Location).slice(0, -1);
+    state.destination = state.path.at(-1) || null;
+    state.pickupTarget = false; state.running = false;
+    firePanel.show(fire.ObjectID);
+    return;
+  }
+  // A click on a herb goes up to it and digs, and one more pulls it.
+  const herb = !running && !entity && world.herbAt(point);
+  if (herb) {
+    if (herbBar.active && state.digging === herb.ObjectID) { herbBar.press(); return; }
+    const way = besideHerb(herb) ? [] : world.path(herb.Location).slice(0, -1);
+    state.path = way; state.destination = way.at(-1) || null;
+    state.pickupTarget = false; state.running = false;
+    state.herb = herb.ObjectID;
+    return;
+  }
+  // With an axe in hand a click on a tree, or low in its crown, goes up to it and cuts.
+  const trunk = !running && !entity && !world.afloat() && holdsAxe(state.user, weaponInfo()) && world.trunkAt(point, 3);
+  const way = trunk && world.pathToTree(trunk);
+  if (way) {
+    state.path = way; state.destination = way.at(-1) || null;
+    state.pickupTarget = false; state.running = false;
+    state.felling = trunk;
     return;
   }
   if (!running && entity?.kind !== "item") {
@@ -190,6 +238,10 @@ const world = new World($("game"), (point, entity, running, forced, harvesting) 
   // cell performs the native PickUp action.
   state.pickupTarget = false;
 });
+const besideHerb = ({ Location: { X, Y } }) => Math.max(Math.abs(X - state.user.Location.X), Math.abs(Y - state.user.Location.Y)) <= 1;
+const footwork = new Footwork(() => state.user, send);
+const firePanel = new FirePanel({ getUser: () => state.user, getInfo: (index) => state.items.get(index), send, roast,
+  getFire: (id) => world.spellObjects.get(id) });
 const skills = new Skills(() => state.user, send, world, () => {
   // A button still held goes on walking or running once the cast is over.
   const walk = world.walkPointer;
@@ -200,6 +252,7 @@ const skills = new Skills(() => state.user, send, world, () => {
 // swing, which is why they were the only 1.76 skills with no way into this client at all.
 const swordArts = new SwordArts(() => state.user, send, world);
 skills.swordArts = swordArts;
+skills.footwork = footwork;
 swordArts.onChange = () => skills.render();
 world.onStep = (sound) => gameAudio.play(sound, 80);
 // A missile's impact sound plays when the flight ends, not when it was fired.
@@ -352,6 +405,7 @@ function leaveWorld() {
   world.mapToken = null;
   world.entities.clear();
   world.clearNodes();
+  roast.stop(); firePanel.reset(); herbBar.stop(); herbalPanel.reset(); brewBar.stop(); apothecary.reset(); state.herb = null; state.digging = null; closeQuestion();
   state.path = [];
   state.pending = false;
   for (const id of ["world-header", "hud", "chat-panel", "inventory", "equipment", "minimap"])
@@ -362,8 +416,25 @@ function leaveWorld() {
   worldStatus("");
 }
 function moveObject(object, data) {
-  beginMotion(object, data.Location, performance.now());
+  const now = performance.now(), before = object.Location;
+  const cells = Math.max(Math.abs(data.Location.X - before.X), Math.abs(data.Location.Y - before.Y));
+  // Nobody covers three cells on foot in one step but in a sprint; the player's own may end in one or two.
+  const sprint = cells > 0 && (object === state.user ? state.sprinting
+    : object.kind === "player" && cells === STRIDE && !object.RidingMount && !world.afloat(object));
+  const rolling = world.isCar(object) || world.aboard(object);
+  beginMotion(object, data.Location, now, rolling ? 400 : sprint ? STRIDE_TIME * cells / STRIDE : 0);
+  if (cells) object.leap = 0;
+  if (sprint && !rolling) object.sprintUntil = now + STRIDE_TIME + 90;
   object.Direction = data.Direction;
+}
+/// <summary>轻功. A 野蛮冲撞 comes a cell at a time; a dash of more than one is a leap.</summary>
+function dash(object, data) {
+  const cells = Math.max(Math.abs(data.Location.X - object.Location.X), Math.abs(data.Location.Y - object.Location.Y));
+  if (cells < 2) { moveObject(object, data); return; }
+  beginMotion(object, data.Location, performance.now(), airtime(cells));
+  object.leap = height(cells); object.sprintUntil = 0;
+  object.Direction = data.Direction;
+  if (audible(object, state.user)) gameAudio.play(10110);
 }
 function playActorSound(actor, event) {
   const sound = actorSound(actor, event);
@@ -735,6 +806,19 @@ function receive(type, p) {
       if (state.attackTarget === p.ObjectID) cancelAttack();
       world.entities.delete(p.ObjectID);
       world.removeSpellObject(p.ObjectID);
+      world.herbs.delete(p.ObjectID);
+      break;
+    case "ObjectDeco": world.addHerb(p); break;
+    case "SetTimer": case "ExpireTimer":
+      if (herbBar.receive(type, p) || herbalPanel.receive(p)) break;
+      if (brewBar.receive(type, p)) { apothecary.render(); break; }
+      if (apothecary.receive(p, npc.objectID)) { if (npc.objectID) npc.close(); break; }
+      if (roast.receive(type, p)) {
+        // Meat put on straight from the bag brings the window up as well.
+        const fire = type === "SetTimer" && !firePanel.open && world.fireNear(state.user.Location);
+        if (fire) firePanel.show(fire.ObjectID);
+        firePanel.tick();
+      } else firePanel.receive(p);
       break;
     case "ObjectSpell":
       world.addSpellObject(p);
@@ -884,7 +968,8 @@ function receive(type, p) {
       if (state.user && p.Location) {
         // The same slide every other move uses, so the dash reads as travel rather than a
         // jump -- the server sends one packet per cell crossed.
-        moveObject(state.user, p);
+        dash(state.user, p);
+        if (state.user.leap) { state.pending = false; state.nextMove = performance.now() + state.user.moveDuration; }
         state.path = []; state.destination = null;
         world.runPointer = null;
         state.lastMovedAt = performance.now();
@@ -893,7 +978,7 @@ function receive(type, p) {
     case "ObjectDash":
     case "ObjectDashFail": {
       const dashing = world.entities.get(p.ObjectID);
-      if (dashing && p.Location) moveObject(dashing, p);
+      if (dashing && p.Location) dash(dashing, p);
       break;
     }
     case "ObjectHarvest": {
@@ -1004,6 +1089,7 @@ function receive(type, p) {
     case "RemoveBuff":
       characterStats.receive(type, p);
       buffBar.receive(type, p);
+      meal.render();
       break;
     // A paused buff keeps its stats (UserObject.RefreshBuffs), so only the strip cares.
     case "PauseBuff":
@@ -1047,6 +1133,7 @@ function receive(type, p) {
       const sound = used ? itemUseSound(p, state.items.get(used.ItemIndex)) : null;
       inventory.receive(type, p);
       trade.receive(type, p);
+      firePanel.render();
       // HumanObject.ProcessItems empties an expired vault slot and announces it with nothing
       // but S.DeleteItem, so the vault copy has to see it too or it keeps offering an item
       // that no longer exists. The other packets here never touch the vault.
@@ -1074,6 +1161,11 @@ function receive(type, p) {
       break;
     case "Chat":
       addMessage(p.Message, p.Type);
+      if (p.Type === 3 && / 已获得$/.test(p.Message)) { // HumanObject.GainFound
+        $("messages").lastChild.classList.add("found");
+        world.addFound(p.Message);
+      }
+      if (p.Type === 3) { firePanel.hear(p.Message); apothecary.hear(p.Message); }
       $("chat-status").textContent = "";
       break;
     case "ObjectChat": {
@@ -1196,6 +1288,7 @@ function updateInventory() {
   refine.refresh();
   storage.refresh();
   guild.render();
+  firePanel.render();
   inventory.render();
 }
 function cancelAttack() {
@@ -1206,6 +1299,12 @@ function cancelAttack() {
   state.attackTarget = null;
   state.queuedAttack = false;
   state.mining = null;
+  state.felling = null; state.herb = null;
+}
+const weaponInfo = () => state.items.get(state.user?.Equipment?.[0]?.ItemIndex);
+/// <summary>Whether what is in hand works on what is ahead: a pickaxe on rock, an axe on a tree.</summary>
+function digs(direction) {
+  return holdsPickaxe(state.user, weaponInfo()) ? world.wallAhead(direction) : holdsAxe(state.user, weaponInfo()) && world.treeAhead(direction);
 }
 // Remembers the wall being dug and the cell it is dug from, so being moved ends it.
 // How many cells a run covers: HumanObject.Run.
@@ -1214,15 +1313,13 @@ function stride() {
 }
 function startMining(point) {
   const user = state.user, direction = directionTo(user.Location, point);
-  const can = direction >= 0 && !world.afloat() && holdsPickaxe(user, state.items.get(user.Equipment?.[0]?.ItemIndex)) &&
-    world.wallAhead(direction);
+  const can = direction >= 0 && !world.afloat() && digs(direction);
   state.mining = can ? { direction, X: user.Location.X, Y: user.Location.Y } : null;
   return can;
 }
 function mine() {
   const user = state.user, { direction, X, Y } = state.mining;
-  if (user.Location.X !== X || user.Location.Y !== Y || !world.wallAhead(direction) ||
-      !holdsPickaxe(user, state.items.get(user.Equipment?.[0]?.ItemIndex))) { state.mining = null; return; }
+  if (user.Location.X !== X || user.Location.Y !== Y || !digs(direction)) { state.mining = null; return; }
   const now = performance.now();
   if (now < (state.nextAttack || 0)) return;
   // Only a swing without a skill digs (HumanObject.Attack).
@@ -1233,6 +1330,36 @@ function mine() {
   user.attackAction = "Mine";
   state.nextAttack = now + mineInterval(user.Level);
   state.nextMove = now + 570;
+}
+/// <summary>One stride of a sprint, or a leap, towards the pointer or the arrow keys held.</summary>
+function stepLightly() {
+  const user = state.user, arrow = (plus, minus) => Number(keys.has(plus)) - Number(keys.has(minus));
+  const dx = arrow("arrowright", "arrowleft"), dy = arrow("arrowdown", "arrowup");
+  const { direction, cells } = aim(user, dx || dy ? { X: user.Location.X + dx * 6, Y: user.Location.Y + dy * 6 } : world.hoverCell());
+  if (footwork.held.art === "leap") {
+    footwork.release(); // one press, one leap
+    footwork.leap(direction, cells);
+    state.nextMove = performance.now() + 400;
+    return;
+  }
+  if (cells < 2 && !dx && !dy) return; // there already
+  // Round a corner rather than against it.
+  let way = [], heading = direction;
+  for (const side of [0, 1, 7]) {
+    heading = (direction + side) % 8;
+    way = world.straightPath(heading, side && cells <= STRIDE ? 1 : Math.min(STRIDE, cells));
+    const shut = way.findIndex((cell) => !world.doors.check(cell.X, cell.Y));
+    if (shut >= 0) way = way.slice(0, shut);
+    if (way.length) break;
+  }
+  if (!way.length) return;
+  footwork.sprint(heading, way.length);
+  state.sprinting = true; state.pending = true; state.pendingRun = false;
+  const token = Symbol();
+  state.moveToken = token;
+  setTimeout(() => { if (state.moveToken === token) state.pending = false; }, 1500);
+  // The server spends a whole stride's time on a short one too.
+  state.nextMove = performance.now() + STRIDE_TIME;
 }
 function queueAttack() {
   skills.cancel();
@@ -1340,7 +1467,7 @@ function showCharacterTab(name) {
   $("character-stats").hidden = !stats;
   $("tab-equipment").setAttribute("aria-selected", String(!stats));
   $("tab-stats").setAttribute("aria-selected", String(stats));
-  if (stats) characterStats.render(); else inventory.render();
+  if (stats) { characterStats.render(); meal.render(); } else inventory.render();
 }
 $("tab-equipment").onclick = () => showCharacterTab("equipment");
 $("tab-stats").onclick = () => showCharacterTab("stats");
@@ -1348,6 +1475,13 @@ $("open-equipment").onclick = () => {
   $("equipment").hidden = !$("equipment").hidden;
   inventory.render();
   characterStats.render();
+  meal.render();
+};
+// The mark of a meal opens the page that says more about it.
+$("buff-bar").onclick = (event) => {
+  if (!event.target.closest(".meal")) return;
+  $("equipment").hidden = false;
+  showCharacterTab("stats");
 };
 $("open-skills").onclick = () => {
   $("skills-panel").hidden = !$("skills-panel").hidden;
@@ -1357,6 +1491,7 @@ $("close-skills").onclick = () => { $("skills-panel").hidden = true; };
 // The two panels share a place on screen, so opening one closes the other.
 $("open-guild").onclick = () => guild.toggle();
 $("open-group").onclick = () => { relations.close(); group.toggle(); };
+$("open-herbal").onclick = () => herbalPanel.toggle();
 $("open-relations").onclick = () => { $("group-panel").hidden = true; relations.toggle(); };
 $("relation-close").onclick = () => relations.close();
 $("mentor-add").onclick = () => relations.addMentor($("mentor-name").value);
@@ -1463,7 +1598,7 @@ uiSize.onchange = () => { localStorage.setItem("crystal-ui-size", uiSize.value);
 window.addEventListener("resize", applyUiScale);
 applyUiScale();
 for (const id of ["skills-panel", "inventory", "equipment", "map-panel", "npc-panel", "trade-window", "refine-panel",
-  "group-panel", "relation-panel", "guild-panel", "inspect-panel"]) makeDraggable($(id));
+  "group-panel", "relation-panel", "guild-panel", "inspect-panel", "fire-panel", "herbal-panel", "brew-panel"]) makeDraggable($(id));
 const keys = new Set();
 // The skill key being held, by its physical key: letting go of Shift first changes e.key.
 let heldSkill = null;
@@ -1486,6 +1621,12 @@ window.addEventListener("keydown", (e) => {
     world.attackInput.pointer = pointer; world.attackInput.held = held; world.attackInput.shift = shift; world.attackInput.alt = alt;
   }
   const slot = slotForKey(e);
+  const art = footwork.on(slot);
+  if (art) {
+    e.preventDefault();
+    if (!e.repeat) { cancelAttack(); skills.cancel(); state.path = []; state.destination = null; footwork.held = { art, code: e.code }; }
+    return;
+  }
   // A skill put on I, C, K, M or a digit takes that key over from the panel or the belt.
   if (slot && (e.repeat ? heldSkill?.code === e.code : skills.hotkey(slot))) {
     e.preventDefault();
@@ -1506,7 +1647,7 @@ window.addEventListener("keydown", (e) => {
     keys.add(key);
   }
   if (["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) { cancelAttack(); skills.cancel(); }
-  if (key === " ") queueAttack();
+  if (key === " " && !(e.repeat ? roast.active || herbBar.active || brewBar.active : roast.press() || herbBar.press() || brewBar.press())) queueAttack();
   if (key === "i") $("open-inventory").click();
   if (key === "c") $("open-equipment").click();
   if (key === "k") $("open-skills").click();
@@ -1529,7 +1670,7 @@ window.addEventListener("keydown", (e) => {
     state.path = [];
     $("inventory").hidden = true;
     $("equipment").hidden = true;
-    relations.close();
+    relations.close(); herbalPanel.close(); apothecary.close();
     inventory.hideDetails();
   }
 });
@@ -1537,6 +1678,7 @@ window.addEventListener("keyup", (e) => {
   keys.delete(e.key.toLowerCase());
   // macOS sends no keyup for a letter released while Cmd is down.
   if (e.code === heldSkill?.code || e.key === "Meta") heldSkill = null;
+  if (footwork.held?.art === "sprint" && (e.code === footwork.held.code || e.key === "Meta")) footwork.release(); // a leap waits for the step before it
   if (e.key === "Shift") world.attackInput.shift = false;
   if (e.key === "Alt") world.attackInput.alt = false;
 });
@@ -1544,7 +1686,7 @@ window.addEventListener("focusin", (e) => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) {
     skills.cancel();
     cancelAttack();
-    keys.clear(); heldSkill = null;
+    keys.clear(); heldSkill = null; footwork.release();
     state.path = [];
     world.runPointer = null;
   }
@@ -1552,7 +1694,7 @@ window.addEventListener("focusin", (e) => {
 window.addEventListener("blur", () => {
   skills.cancel();
   cancelAttack();
-  keys.clear(); heldSkill = null;
+  keys.clear(); heldSkill = null; footwork.release();
   state.path = [];
 });
 setInterval(() => {
@@ -1570,6 +1712,9 @@ setInterval(() => {
     state.user.Dead
   )
     return;
+  if (world.aboard()) { state.path = []; state.destination = null; return; }
+  state.sprinting = false;
+  if (footwork.held && !state.trapped) { stepLightly(); return; }
   let dx =
       Number(keys.has("arrowright")) -
       Number(keys.has("arrowleft")),
@@ -1615,6 +1760,17 @@ setInterval(() => {
   }
   if (dx || dy || world.runPointer) state.mining = null;
   else if (world.walkPointer) startMining(world.pointerCell(world.walkPointer));
+  if (dx || dy || world.runPointer || world.walkPointer) state.herb = null;
+  else if (state.herb != null && !state.path.length) {
+    const herb = world.herbs.get(state.herb);
+    state.herb = null;
+    if (herb && besideHerb(herb)) {
+      state.digging = herb.ObjectID; state.turnPoint = herb.Location;
+      send("CallNPC", { ObjectID: herb.ObjectID, Key: "[@PICK]" });
+    }
+  }
+  if (dx || dy || world.runPointer || world.walkPointer) state.felling = null;
+  else if (state.felling && !state.path.length) { startMining(state.felling); state.felling = null; }
   if (state.mining) { state.path = []; state.turnPoint = null; mine(); return; }
   if (dx || dy) {
     world.runPointer = null;

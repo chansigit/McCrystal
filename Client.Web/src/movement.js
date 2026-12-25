@@ -53,17 +53,18 @@ export function motionPosition(object, now) {
   };
 }
 
-export function beginMotion(object, location, now) {
+/// <param name="duration">What the move takes, when it is no ordinary step.</param>
+export function beginMotion(object, location, now, duration = 0) {
   const distance = Math.max(Math.abs(location.X - object.Location.X), Math.abs(location.Y - object.Location.Y));
   if (!distance) return;
   // Continue from the displayed position, including when a packet arrives mid-step.
-  object.from = distance <= 3 ? motionPosition(object, now) : location;
+  object.from = distance <= 3 || duration ? motionPosition(object, now) : location;
   object.running = distance > 1;
   object.Location = location;
   object.movedAt = now;
   // One frame of slack, so the interpolation does not finish and stall before the next
   // step's packet arrives.
-  object.moveDuration = MOVE_INTERVAL + 16;
+  object.moveDuration = (duration || MOVE_INTERVAL) + 16;
 }
 
 export function movementLength(from, path, running, distance = 2) {

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { clampCount, placeItem, applyInventoryPacket } from "./inventory.js";
+import { dialog } from "./ask.js";
 import { InventoryUI } from "./inventory-ui.js";
 
 const item = (id, index = 1, count = 1) => ({ UniqueID: String(id), ItemIndex: index, Count: count });
@@ -16,10 +17,8 @@ function withUI(user, run) {
     },
   };
   const answers = [];
-  globalThis.window = {
-    prompt(message) { prompts.push(message); return answers.length ? answers.shift() : null; },
-    confirm(message) { prompts.push(message); return answers.length ? answers.shift() : false; },
-  };
+  globalThis.window = {};
+  dialog.yes = dialog.count = (message, ...rest) => { prompts.push(message); if (answers.length) rest.at(-1)(answers.shift()); };
   const ui = new InventoryUI(() => user, (index) => ({ Name: `物品${index}`, Type: 0, StackSize: 50 }),
     (type, data) => { sent.push({ type, data }); return true; });
   // The grid rendering needs a real DOM; these tests are about the command and lock logic.
@@ -159,4 +158,27 @@ test("a split stack is placed without merging back into the stack it came from",
   placeItem(user.Inventory, item(2, 1, 3), { Type: 0, StackSize: 50 });
   assert.equal(user.Inventory[6].Count, 1);
   assert.equal(user.Inventory[7].UniqueID, "2");
+});
+
+test("an item in hand goes to the ground whole, and back to its cell anywhere else", () => {
+  const user = player(); user.Inventory[6] = item(1, 1, 5); user.Equipment[0] = item(2);
+  withUI(user, (ui, ctx) => {
+    const ground = {}, panel = { closest: () => null }, cell = { closest: () => ({}) };
+    ui.isGround = (target) => target === ground;
+    let stopped = 0;
+    const press = (target, button = 0) => ui.press({ target, button, preventDefault() {}, stopImmediatePropagation() { stopped++; } });
+    const hold = (ref) => { ui.held = { ref, uniqueID: ui.item(ref).UniqueID, picture: { remove() {} } }; };
+    press(ground);
+    assert.ok(!stopped && !ctx.sent.length, "with an empty hand the world gets the press");
+    hold({ grid: "bag", index: 6 });
+    press(cell); assert.ok(ui.held);
+    press(panel); assert.ok(!ui.held && !ctx.sent.length);
+    hold({ grid: "bag", index: 6 }); press(ground, 2);
+    assert.ok(!ui.held && !ctx.sent.length && stopped === 1, "the right button puts it back");
+    hold({ grid: "equipment", index: 0 }); press(ground);
+    assert.ok(!ui.held && !ctx.sent.length);
+    hold({ grid: "bag", index: 6 }); press(ground);
+    assert.deepEqual(ctx.sent, [{ type: "DropItem", data: { UniqueID: "1", Count: 5, HeroInventory: false } }]);
+    assert.ok(!ui.held && !ctx.prompts.length);
+  });
 });

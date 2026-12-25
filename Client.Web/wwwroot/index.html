@@ -11,6 +11,10 @@
     <main id="game" aria-label="游戏地图"></main>
     <section id="account-screen" class="account-screen">
       <img id="door-frame" src="/assets/frame?library=ChrSel&amp;index=0" alt="" />
+      <div id="login-sound">
+        <button id="login-sound-toggle" type="button" class="icon" title="静音" aria-label="静音" aria-pressed="true"><i data-lucide="volume-2"></i></button>
+        <input id="login-sound-volume" type="range" min="0" max="100" value="35" aria-label="音量" title="音量" />
+      </div>
       <form id="login-form" class="account-form">
         <h2>登录</h2>
         <div class="fields">
@@ -121,6 +125,35 @@
     </header>
     <div id="world-status" role="status" hidden></div>
     <div id="skill-status" role="status"></div>
+    <button id="herb-bar" class="heat-bar" type="button" hidden title="点一下或按空格起出"><strong></strong><span><i></i></span><small>点一下或按空格起出，走开就停手</small></button>
+    <aside id="herbal-panel" hidden aria-label="本草">
+      <header><h2>本草</h2><small data-count></small><button data-close class="icon" title="关闭" aria-label="关闭本草"><i data-lucide="x"></i></button></header>
+      <nav data-kinds></nav>
+      <div class="herbal-body"><div data-herbs></div><article data-page></article></div>
+      <footer>文字取自《本草纲目》草部，点校据维基文库（CC BY-SA）。长在哪里、有什么用是游戏设定，不能当用药参考。</footer>
+    </aside>
+    <aside id="brew-panel" hidden aria-label="药炉">
+      <header><h2>药炉</h2><small data-count></small><button data-close class="icon" title="关闭（会先起罐）" aria-label="关闭药炉"><i data-lucide="x"></i></button></header>
+      <div class="brew-body">
+        <div><h3>背包里的药材（最多选 4 味，红边的有毒）</h3><div data-herbs></div>
+          <div class="brew-act"><button data-start type="button"></button>
+            <button id="brew-bar" class="heat-bar" type="button" hidden title="点一下或按空格起罐"><strong></strong><span><i></i></span><small>点一下或按空格起罐</small></button></div>
+          <p data-says role="status"></p></div>
+        <div data-brews></div>
+      </div>
+      <footer>方子和药效是游戏设定，不能当用药参考。</footer>
+    </aside>
+    <section id="fire-panel" hidden aria-label="火堆">
+      <header><h2 data-name></h2><button data-close class="icon" title="关闭（会先起锅）" aria-label="关闭"><i data-lucide="x"></i></button></header>
+      <div class="fire-heat"><span data-heat></span><span data-left></span><b><i data-flame></i></b></div>
+      <h3>选一块生肉</h3><div class="fire-slots" data-meats></div>
+      <div class="fire-spice"><h3>加香料（可不加）</h3><div class="fire-slots" data-spices></div></div>
+      <div class="fire-act"><button data-start type="button">开烤</button>
+        <button id="roast" class="heat-bar" type="button" hidden title="点一下或按空格起锅"><strong></strong><span><i></i></span><small>点一下或按空格起锅</small></button>
+      </div>
+      <p data-says role="status"></p>
+      <div class="fire-wood"><h3>点木柴往火里添</h3><div class="fire-slots" data-woods></div><button data-out type="button">熄火，收回木柴</button></div>
+    </section>
     <div id="buff-bar" hidden role="group" aria-label="状态效果"></div>
     <aside id="minimap" hidden aria-label="小地图">
       <header><span id="radar-title"></span><button id="radar-toggle" class="icon" title="收起或展开局部地图" aria-label="收起或展开局部地图" aria-expanded="true"><i data-lucide="chevron-up"></i></button></header>
@@ -326,6 +359,7 @@
       <header><h2>角色</h2><div role="tablist" aria-label="角色窗口"><button id="tab-equipment" type="button" role="tab" aria-selected="true" aria-controls="equipment-grid">装备</button><button id="tab-stats" type="button" role="tab" aria-selected="false" aria-controls="character-stats">状态</button></div><button id="close-equipment" class="icon" title="关闭" aria-label="关闭角色窗口"><i data-lucide="x"></i></button></header>
       <div id="equipment-grid"></div>
       <section id="character-stats" role="tabpanel" aria-labelledby="tab-stats" hidden>
+        <div id="meal"><strong></strong><span><i></i></span><small data-food></small><small data-effects></small></div>
         <dl id="stat-rows"></dl>
         <p id="stat-notes" role="status"></p>
       </section>
@@ -393,6 +427,7 @@
         <button id="open-skills" class="icon" title="技能" aria-label="技能"><i data-lucide="wand-sparkles"></i></button>
         <button id="open-group" class="icon" title="队伍" aria-label="队伍"><i data-lucide="users"></i></button>
         <button id="open-guild" class="icon" title="行会" aria-label="行会"><i data-lucide="shield"></i></button>
+        <button id="open-herbal" class="icon" title="本草" aria-label="本草"><i data-lucide="leaf"></i></button>
         <button id="open-relations" class="icon" title="师徒与婚姻" aria-label="师徒与婚姻"><i data-lucide="heart-handshake"></i></button>
         <button id="start-trade" class="icon" title="与面前的人交易" aria-label="与面前的人交易"><i data-lucide="handshake"></i></button>
         <button id="inspect-player" class="icon" title="查看面前的人" aria-label="查看面前的人"><i data-lucide="search"></i></button>

@@ -159,6 +159,10 @@ namespace Server
         public static List<long> OrbsDmgList = new List<long>();
 
         public static float DropRate = 1F, ExpRate = 1F;
+        /// <summary>The slots of a character's bag, the six of the belt with them. A smaller bag grows to it at login.</summary>
+        public static int BagSize = 46;
+        /// <summary>Whether men and women may wear each other's clothes. They look as the clothes are cut.</summary>
+        public static bool FreeDress = false;
         /// <summary>Lets players run from a standstill instead of after a first walked step.</summary>
         public static bool InstantRun;
         public static bool AutoPickupGold;
@@ -504,6 +508,8 @@ namespace Server
 
             //Game
             DropRate = Reader.ReadSingle("Game", "DropRate", DropRate);
+            FreeDress = Reader.ReadBoolean("Game", "FreeDress", FreeDress);
+            BagSize = Math.Clamp(Reader.ReadInt32("Game", "BagSize", BagSize), 46, 246);
             ExpRate = Reader.ReadSingle("Game", "ExpRate", ExpRate);
             InstantRun = Reader.ReadBoolean("Game", "InstantRun", InstantRun);
             AutoPickupGold = Reader.ReadBoolean("Game", "AutoPickupGold", AutoPickupGold);
@@ -811,6 +817,8 @@ namespace Server
 
             //Game
             Reader.Write("Game", "DropRate", DropRate);
+            Reader.Write("Game", "BagSize", BagSize);
+            Reader.Write("Game", "FreeDress", FreeDress);
             Reader.Write("Game", "ExpRate", ExpRate);
             Reader.Write("Game", "InstantRun", InstantRun);
             Reader.Write("Game", "AutoPickupGold", AutoPickupGold);

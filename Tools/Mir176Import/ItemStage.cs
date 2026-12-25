@@ -27,6 +27,7 @@ public static class ItemStage
         [4]  = new(ItemType.Book),
         [5]  = new(ItemType.Weapon, RequiredClass.WarWizTao),
         [6]  = new(ItemType.Weapon, RequiredClass.WarWizTao),
+        // Men's and women's cut. This pack lets everyone wear both (FreeDress in Setup.ini).
         [10] = new(ItemType.Armour, RequiredClass.WarWizTao, RequiredGender.Male),
         [11] = new(ItemType.Armour, RequiredClass.WarWizTao, RequiredGender.Female),
         [15] = new(ItemType.Helmet),
@@ -44,7 +45,7 @@ public static class ItemStage
         // is that slot -- so this is one type after all, and it does not stack.
         [30] = new(ItemType.Torch),
         [31] = new(ItemType.Potion, Restores: true, Stack: 50),
-        [40] = new(ItemType.Meat, Stack: 50),
+        [40] = new(ItemType.Meat), // one to a slot, like ore: each piece has its own quality
         [41] = new(ItemType.Nothing, Stack: 50),                  // Judged: 金币1, 血剑碎片
         [42] = new(ItemType.CraftingMaterial, Stack: 50),
         [43] = new(ItemType.Ore), // one to a slot: each piece has its own purity

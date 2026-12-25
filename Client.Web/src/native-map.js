@@ -177,6 +177,29 @@ export class Minimap {
       }
     }
   }
+  /// <summary>The railway: a line with sleepers, and a mark at each stop.</summary>
+  railway(ctx, transform, names) {
+    if (!this.rail) return;
+    const { bends, stops } = this.rail;
+    ctx.save(); ctx.lineJoin = "round";
+    for (const [colour, width, dash] of [["#1b130dcc", 4, []], ["#e9b872", 1.6, []], ["#e9b872", 4, [1, 3.5]]]) {
+      ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.setLineDash(dash);
+      ctx.beginPath();
+      for (const at of bends) { const p = transform(at); ctx.lineTo(p.x, p.y); }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]); ctx.lineWidth = 1.5;
+    ctx.font = EXIT_FONT; ctx.textBaseline = "middle"; ctx.textAlign = "center";
+    for (const stop of stops) {
+      const p = transform(stop);
+      ctx.beginPath(); ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#c8372d"; ctx.fill(); ctx.strokeStyle = "#ffe2a8"; ctx.stroke();
+      if (!names) continue;
+      ctx.lineWidth = 3; ctx.strokeStyle = "#1b130d"; ctx.strokeText("轨道车", p.x, p.y + 11);
+      ctx.fillStyle = "#ffd98f"; ctx.fillText("轨道车", p.x, p.y + 11); ctx.lineWidth = 1.5;
+    }
+    ctx.restore();
+  }
   draw(map, user, entities, viewport, now) {
     if (!this.info || now - this.lastDraw < 100) return;
     this.lastDraw = now;
@@ -189,6 +212,7 @@ export class Minimap {
       if (this.paint(ctx, image, source, target, this.radarAlpha || 1)) {
         const transform = (p) => ({ x: (p.X * dimensions.width / map.width - source.x) * target.width / source.width,
           y: (p.Y * dimensions.height / map.height - source.y) * target.height / source.height });
+        this.railway(ctx, transform, true);
         this.markers(ctx, [...entities.values(), user], transform, user);
       }
     }
@@ -219,6 +243,7 @@ export class Minimap {
     const transform = (p) => ({ x: fit.x + p.X / record.Width * fit.width, y: fit.y + p.Y / record.Height * fit.height });
     this.markers(ctx, (record.NPCs || []).filter((e) => e.ShowOnBigMap).map((e) => ({ ...e, kind: "npc" })), transform, user);
     if (this.selected === this.info.MapIndex) {
+      this.railway(ctx, transform, false);
       this.markers(ctx, [...entities.values(), user], transform, user);
       const p = transform({ X: viewport.x / 48, Y: viewport.y / 32 });
       ctx.strokeStyle = "#ffffff88";
@@ -229,10 +254,15 @@ export class Minimap {
   exits(ctx, record, transform, bounds) {
     ctx.font = EXIT_FONT; ctx.textAlign = "left"; ctx.textBaseline = "middle";
     const key = `${bounds.width}x${bounds.height}:${this.layout.fit.width}x${this.layout.fit.height}`;
-    if (this.exitLabels?.record !== record || this.exitLabels.key !== key) {
+    const rail = this.selected === this.info.MapIndex ? this.rail : null;
+    if (this.exitLabels?.record !== record || this.exitLabels.key !== key || this.exitLabels.rail !== rail) {
       const labels = exitGroups(record.Movements).map((group) => ({ ...transform(group.location), title: group.title,
         width: ctx.measureText(group.title).width + 6 }));
-      this.exitLabels = { record, key, labels: placeLabels(labels, bounds, EXIT_HEIGHT) };
+      for (const stop of rail?.stops || []) {
+        const title = `轨道车 · ${stop.name}站`;
+        labels.push({ ...transform(stop), title, stop: true, width: ctx.measureText(title).width + 6 });
+      }
+      this.exitLabels = { record, key, rail, labels: placeLabels(labels, bounds, EXIT_HEIGHT) };
     }
     const { labels } = this.exitLabels;
     ctx.lineWidth = 1;
@@ -240,10 +270,10 @@ export class Minimap {
       const X = Math.max(left, Math.min(left + width, x)), Y = Math.max(top, Math.min(top + EXIT_HEIGHT, y));
       if (Math.hypot(X - x, Y - y) > 7) { ctx.strokeStyle = "#e7b4f1aa"; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(X, Y); ctx.stroke(); }
     }
-    for (const { x, y, left, top, width, title } of labels) {
-      ctx.strokeStyle = "#e7b4f1"; ctx.strokeRect(x - 3, y - 3, 6, 6);
+    for (const { x, y, left, top, width, title, stop } of labels) {
+      ctx.strokeStyle = "#e7b4f1"; if (!stop) ctx.strokeRect(x - 3, y - 3, 6, 6);
       ctx.fillStyle = "#10160fcc"; ctx.fillRect(left, top, width, EXIT_HEIGHT);
-      ctx.fillStyle = "#ffd9ff"; ctx.fillText(title, left + 3, top + EXIT_HEIGHT / 2 + 0.5);
+      ctx.fillStyle = stop ? "#ffd98f" : "#ffd9ff"; ctx.fillText(title, left + 3, top + EXIT_HEIGHT / 2 + 0.5);
     }
     ctx.textBaseline = "alphabetic";
   }

@@ -532,6 +532,7 @@ namespace Client.MirControls
                 case ItemType.Scroll:
                 case ItemType.Book:
                 case ItemType.Food:
+                case ItemType.Meat:
                 case ItemType.Script:
                 case ItemType.Pets:
                 case ItemType.Transform:
@@ -2132,23 +2133,7 @@ namespace Client.MirControls
             if (HeroGridType)
                 actor = GameScene.Hero;
 
-            switch (actor.Gender)
-            {
-                case MirGender.Male:
-                    if (!Item.Info.RequiredGender.HasFlag(RequiredGender.Male))
-                    {
-                        GameScene.Scene.ChatDialog.ReceiveChat(GameLanguage.ClientTextMap.GetLocalization(ClientTextKeys.NotFemale), ChatType.System);
-                        return false;
-                    }
-                    break;
-                case MirGender.Female:
-                    if (!Item.Info.RequiredGender.HasFlag(RequiredGender.Female))
-                    {
-                        GameScene.Scene.ChatDialog.ReceiveChat(GameLanguage.ClientTextMap.GetLocalization(ClientTextKeys.NotMale), ChatType.System);
-                        return false;
-                    }
-                    break;
-            }
+            // Whether the gender fits is for the server to say: FreeDress is its setting.
 
             switch (actor.Class)
             {
@@ -2314,23 +2299,7 @@ namespace Client.MirControls
 
             //If Can remove;
 
-            switch (actor.Gender)
-            {
-                case MirGender.Male:
-                    if (!i.Info.RequiredGender.HasFlag(RequiredGender.Male))
-                    {
-                        GameScene.Scene.ChatDialog.ReceiveChat(GameLanguage.ClientTextMap.GetLocalization(ClientTextKeys.NotFemale), ChatType.System);
-                        return false;
-                    }
-                    break;
-                case MirGender.Female:
-                    if (!i.Info.RequiredGender.HasFlag(RequiredGender.Female))
-                    {
-                        GameScene.Scene.ChatDialog.ReceiveChat(GameLanguage.ClientTextMap.GetLocalization(ClientTextKeys.NotMale), ChatType.System);
-                        return false;
-                    }
-                    break;
-            }
+            // Whether the gender fits is for the server to say: FreeDress is its setting.
 
             switch (actor.Class)
             {

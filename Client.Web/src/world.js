@@ -1,9 +1,11 @@
-import { AlphaFilter, Application, Container, Sprite, Text, Assets, Graphics, Rectangle, RenderTexture, Texture } from "pixi.js";
+import { lean, lift } from "./footwork.js";
+import { HEARTH, fireStones } from "./campfire.js";
+import { AlphaFilter, Application, ColorMatrixFilter, Container, Sprite, Text, Assets, Graphics, Rectangle, RenderTexture, Texture } from "pixi.js";
 import PF from "pathfinding";
 import { motionPosition, worldScale, canPath, walkingPath, singleDetourStep, directionTo } from "./movement.js";
 import { textureBytes, textureEvictions } from "./texture-budget.js";
 import { hitSprite, tileDistance, deathFrame } from "./combat.js";
-import { hairLayer, weaponLayer, wingLayer, transformLayer, transformAction } from "./appearance.js";
+import { bodyLibrary, cutOf, hairLayer, weaponLayer, wingLayer, transformLayer, transformAction } from "./appearance.js";
 import { SceneIndex, groundFrame } from "./scene-index.js";
 import { Minimap } from "./native-map.js";
 import { AttackInput } from "./attack-input.js";
@@ -17,7 +19,7 @@ import { spellObject, spellObjectFrame, spellObjectEffects, SPELL_OBJECT_SOUNDS 
 import { objectEffects } from "./object-effect.js";
 import { monsterOverlays } from "./monster-overlay.js";
 import { poisonTint, poisonDots } from "./poison.js";
-import { findTrees, plantTree, putBehind, treeStrip } from "./trees.js";
+import { findTrees, plantTree, putBehind, treeStrip, trunkOf } from "./trees.js";
 import { isShore, isWetTile, WaterFilter } from "./water.js";
 import { footing, withoutFoot } from "./footing.js";
 import { goesWithOpenGround, isBank, isRoughGround, loadGround } from "./ground.js";
@@ -25,6 +27,9 @@ import { warm } from "./warm.js";
 import { Air, GroundWeather, paintPatches, Sky, SnowOnThings, wetTint } from "./weather.js";
 import { waterCells, headingOf } from "./sailing.js";
 import { Boats } from "./boats.js";
+import { CAR, SEATS } from "./railway.js";
+import { DRESSED, STANDS, dress, herbOf, herbSprite, herbTexture, herbal, pondEdge } from "./herbs.js";
+import { FLOOR, carDepth, layRailway, loadRailArt, railwayOn, showCar } from "./rail-art.js";
 import { effectiveSetting, needsDarkness, darknessColour, lightsFor, LIGHT_STOPS,
   LIGHT_SETTING } from "./lighting.js";
 import { createMissile, createMonsterMissile } from "./missile.js";
@@ -62,6 +67,12 @@ export const directions = [
 export { directionTo };
 
 const FONT = '"PingFang SC", "Microsoft YaHei", system-ui, Arial, sans-serif';
+function whitening() {
+  const filter = new ColorMatrixFilter();
+  filter.desaturate();
+  filter.brightness(1.9, true);
+  return filter;
+}
 export class World {
   constructor(host, onClick) {
     this.host = host;
@@ -81,6 +92,7 @@ export class World {
     this.damageEvents = [];
     this.spellEffects = [];
     this.spellObjects = new Map();
+    this.herbs = new Map(); // those that grow in sight
     this.missiles = [];
     this.effectID = 0;
     this.attackInput = new AttackInput();
@@ -116,7 +128,10 @@ export class World {
     this.roughTiles = new Container();
     this.openGround.addChild(this.openTiles, this.roughTiles, this.bankTiles, this.banks);
     this.laid = new Container();
-    this.floor.addChild(this.paving, this.openGround, this.laid);
+    this.rails = new Container(); // the track of the railway
+    this.flora = new Container(); // wild flowers and grass, part of the ground
+    this.flora.sortableChildren = true;
+    this.floor.addChild(this.paving, this.openGround, this.laid, this.rails, this.flora);
     this.paving.filterArea = this.openGround.filterArea = new Rectangle(); // what is on screen, in the world's pixels
     // New ground costs too much to draw every frame, and it lies still: it is painted into a picture
     // a little larger than the screen, and that is moved about until it no longer covers it.
@@ -223,6 +238,85 @@ export class World {
     const snowy = this.snowOnThings.twin(new Sprite(Texture.WHITE)), air = new Air();
     return warm(this.app.renderer, filters, [snowy, air]).then(() => { snowy.destroy(); air.destroy(); });
   }
+  /// <summary>The campfire on a cell, or the one whose flame stands before it.</summary>
+  addHerb({ ObjectID, Location, Image }) {
+    const herb = herbOf(Image);
+    if (herb) this.herbs.set(ObjectID, { ObjectID, Location, ...herb, since: performance.now() });
+  }
+  /// <summary>The herb at a cell, or that rises in front of it.</summary>
+  herbAt({ X, Y }) {
+    const herbs = [...this.herbs.values()].filter((o) => o.Location.X === X);
+    return herbs.find((o) => o.Location.Y === Y) || herbs.find((o) => o.Location.Y === Y + 1) || null;
+  }
+  /// <summary>The plants, with a glint over the rarer ones, and the name of the one under the pointer.</summary>
+  drawHerbs(now, scale) {
+    const cell = this.hoverCell(), hovered = cell && this.herbAt(cell);
+    for (const herb of this.herbs.values()) {
+      const key = `entity:herb:${herb.ObjectID}`, x = herb.Location.X * 48 + 24, y = herb.Location.Y * 32 + 18;
+      let node = this.nodes.get(key);
+      if (!node) {
+        const texture = herbTexture(herb.number);
+        if (!texture) continue;
+        node = herbSprite(texture, x, y, 1.2);
+        node.zIndex = herb.Location.Y * 32 + 31.5;
+        this.objects.addChild(node); this.nodes.set(key, node);
+      }
+      node.alpha = Math.min(1, (now - herb.since) / 600);
+      node.tint = herb === hovered ? 0xffffff : 0xe9ece2;
+      node.seen = this.tick;
+      if (herb.rare > 1) {
+        let glint = this.nodes.get(`entity:glint:${herb.ObjectID}`);
+        if (!glint) {
+          glint = new Graphics().moveTo(0, -7).quadraticCurveTo(0.8, -0.8, 7, 0).quadraticCurveTo(0.8, 0.8, 0, 7).quadraticCurveTo(-0.8, 0.8, -7, 0)
+            .quadraticCurveTo(-0.8, -0.8, 0, -7).fill(herb.rare > 2 ? 0xffe27a : 0xd8f4ff);
+          glint.blendMode = "add"; glint.zIndex = node.zIndex + 0.1;
+          this.objects.addChild(glint); this.nodes.set(`entity:glint:${herb.ObjectID}`, glint);
+        }
+        const turn = now / (herb.rare > 2 ? 900 : 1600) + herb.ObjectID, beat = Math.floor(turn), part = turn - beat;
+        glint.position.set(x + ((beat * 37) % 31) - 15, y - 12 - ((beat * 23) % 27));
+        glint.scale.set(Math.sin(part * Math.PI) * (herb.rare > 2 ? 1.1 : 0.8));
+        glint.seen = this.tick;
+      }
+      if (herb !== hovered) continue;
+      const labelKey = `herb:${herb.ObjectID}`;
+      let label = this.labels.get(labelKey);
+      if (!label) {
+        label = new Text({ text: "", style: { fontFamily: FONT, fontSize: TEXT_SIZE * this.textScale, align: "center",
+          fill: ["#e4f0d0", "#bfe6ff", "#ffe27a"][herb.rare - 1], stroke: { color: "#000000", width: 2 } }, resolution: 2 });
+        label.anchor.set(0.5, 0); this.overlay.addChild(label); this.labels.set(labelKey, label);
+      }
+      const text = herbal.found.has(herb.number) ? herbal.byNumber.get(herb.number)?.name : "没见过的草药";
+      if (label.text !== text) label.text = text || "草药";
+      label.scale.set(1 / scale); label.position.set(x, y + 8); label.zIndex = y + 100;
+      label.seen = this.tick;
+    }
+  }
+  drawFlora(viewport) {
+    if (!this.wild || this.classicScenery) return;
+    for (const plant of this.wild.query({ x: viewport.x - 96, y: viewport.y - 96, width: viewport.width + 192, height: viewport.height + 192 })) {
+      let node = this.nodes.get(plant.key);
+      if (!node) {
+        const texture = herbTexture(`d-${plant.plant}`);
+        if (!texture) continue;
+        node = herbSprite(texture, plant.x, plant.y, plant.size, plant.flip);
+        node.zIndex = plant.y;
+        node.tint = plant.plant === "fern" ? 0xe6dc9c : 0xdce0cc;
+        const layer = STANDS.has(plant.plant) ? this.objects : this.flora;
+        if (layer === this.objects) node.zIndex += 13;
+        layer.addChild(node); this.nodes.set(plant.key, node);
+        this.groundChanged(layer, plant.bounds.x, plant.bounds.y, plant.bounds.height);
+      }
+      node.seen = this.tick;
+    }
+  }
+  fireAt({ X, Y }) {
+    const fires = [...this.spellObjects.values()].filter((o) => o.definition.campfire && o.Location.X === X);
+    return fires.find((o) => o.Location.Y === Y) || fires.find((o) => o.Location.Y === Y + 1) || null;
+  }
+  fireNear({ X, Y }, reach = 2) {
+    return [...this.spellObjects.values()].find((o) => o.definition.campfire &&
+      Math.max(Math.abs(o.Location.X - X), Math.abs(o.Location.Y - Y)) <= reach) || null;
+  }
   hoverCell() { return this.hoverPointer && this.floor ? this.pointerCell(this.hoverPointer) : null; }
   /// <summary>The living monster or player under the pointer, by sprite and then by cell.</summary>
   hoverTarget() {
@@ -250,6 +344,7 @@ export class World {
   }
   async setMap(name) {
     this.map = null;
+    this.rail = null;
     this.grid = this.landGrid = this.seaGrid = this.water = null;
     this.entities.clear();
     // What was on screen stays there, still, until the new map can be drawn whole.
@@ -282,6 +377,7 @@ export class World {
     // Before the scenery loop, which asks each cell whether it carries a door.
     this.doors.load(data.doors, data.width);
     const strips = [];
+    const trunks = new Set();
     this.banked = false;
     for (let y = 0; y < data.height; y++) for (let x = 0; x < data.width; x++) {
       const cell = data.cells[y * data.width + x];
@@ -303,11 +399,14 @@ export class World {
           z: y * 32 + 31, bounds, shore: layer === 2 && isShore(library, index), bank: isBank(library, index), door: layer === 2 ? this.doors.at(x, y) : null };
         if (layer === 2 && !object.door && !object.shore && !object.bank && !animation.count && !animation.blend)
           object.foot = footing(data, library, index, x, y, frame.height);
+        const trunk = layer === 2 && trunkOf(library, index, x, y);
+        if (trunk) trunks.add(`${trunk.X},${trunk.Y}`);
         this.scenery.add(object);
         this.banked ||= object.shore && object.bank;
         if (layer === 2 && treeStrip(library, index)) strips.push(object);
       }
     }
+    this.trunks = trunks;
     if (strips.length) await this.loadTrees(strips);
     if (this.mapToken !== token) return false;
     for (const found of this.treeArt ? findTrees(strips) : []) {
@@ -325,6 +424,7 @@ export class World {
         height: Math.max(tree.crown.y + tree.crown.height, tree.shadow.y + tree.shadow.height) - top } });
     }
     // Drawing with a shader that is still being built would stop everything until it is.
+    const rail = await railwayOn(name);
     await Promise.all([this.loadView(data), Promise.race([this.warmed, new Promise((done) => setTimeout(done, 6000))])]);
     if (this.mapToken !== token) return false;
     this.destroyNodes();
@@ -337,6 +437,14 @@ export class World {
     this.landGrid = this.grid;
     this.water = waterCells(data);
     this.boats.boats.clear();
+    this.setRailway(rail);
+    this.wild = this.pondEdge = null;
+    if (DRESSED.has(name)) {
+      this.pondEdge = pondEdge(data, this.water);
+      this.banked ||= this.pondEdge.size > 0;
+      this.wild = new SceneIndex();
+      for (const plant of dress(data, this.water, (x, y) => this.landGrid.isWalkableAt(x, y))) this.wild.add(plant);
+    }
     if (this.water) {
       this.boats.load();
       this.seaGrid = new PF.Grid(data.width, data.height);
@@ -345,6 +453,45 @@ export class World {
     }
     return true;
   }
+  /// <summary>Lays the railway of a map. Nobody walks on the track, and where it crosses water no boat goes.</summary>
+  setRailway(rail) {
+    this.rail = this.minimap.rail = rail;
+    this.rails.removeChildren().forEach((part) => part.destroy());
+    this.railBridge?.destroy({ children: true });
+    this.railBridge = null;
+    if (!rail) return;
+    for (const { X, Y } of rail.cells) {
+      this.landGrid.setWalkableAt(X, Y, false);
+      if (this.water) this.water[Y * this.map.width + X] = 0;
+    }
+    loadRailArt().then((art) => {
+      if (!art || this.rail !== rail) return;
+      const { bed, over } = layRailway(rail, art);
+      this.railArt = art;
+      this.rails.addChild(bed);
+      this.railBridge = this.objects.addChild(over);
+      this.paintedAt = null;
+    });
+  }
+  isCar(entity) { return !!this.rail && entity?.kind === "npc" && entity.Name === CAR; }
+  /// <summary>Whether someone is on the track, and so in a car of the railway.</summary>
+  aboard(entity = this.user) { return !!this.rail && this.rail.on(entity?.Location); }
+  /// <summary>Someone in a car goes with it, and stands where there is room.</summary>
+  inCar(entity, now) {
+    const { X, Y } = entity.Location;
+    let car = null, near = 7;
+    for (const e of this.entities.values()) {
+      if (!this.isCar(e)) continue;
+      const far = Math.max(Math.abs(e.Location.X - X), Math.abs(e.Location.Y - Y));
+      if (far < near) { near = far; car = e; }
+    }
+    if (!car) return null;
+    const { x, y, dx, dy, high } = this.rail.roll(car, now);
+    const others = [...this.entities.values(), this.user].filter((e) => e !== entity && (e.kind === "player" || e === this.user) &&
+      e.ObjectID < entity.ObjectID && e.Location.X === X && e.Location.Y === Y).length;
+    const [along, across] = SEATS[others % SEATS.length];
+    return { X: x + dx * along - dy * across - 0.5, Y: y + dy * along + dx * across - 0.5, moving: false, car: { x, y, high } };
+  }
   /// <summary>Whether someone is on water, and so in a boat.</summary>
   afloat(entity = this.user) {
     const at = entity?.Location;
@@ -352,6 +499,14 @@ export class World {
   }
   /// <summary>Where someone is on screen, in cells. A boat runs on and comes round slowly.</summary>
   placeOf(entity, now) {
+    if (this.isCar(entity)) {
+      const car = this.rail.roll(entity, now);
+      return { X: car.x - 0.5, Y: car.y - 0.5, moving: false, car };
+    }
+    if ((entity === this.user || entity.kind === "player") && this.aboard(entity)) {
+      const place = this.inCar(entity, now);
+      if (place) return place;
+    }
     const position = motionPosition(entity, now);
     if ((entity !== this.user && entity.kind !== "player") || !this.afloat(entity)) return position;
     const boat = this.boats.sail(entity.ObjectID, position, entity.Direction || 0, now);
@@ -382,6 +537,9 @@ export class World {
         grid.isInside(e.Location.X, e.Location.Y)
       )
         grid.setWalkableAt(e.Location.X, e.Location.Y, false);
+    // Round a campfire, unless it is the fire that was clicked.
+    for (const { definition, Location: { X, Y } } of this.spellObjects.values())
+      if (definition.campfire && grid.isInside(X, Y) && !(X === to.X && Y === to.Y)) grid.setWalkableAt(X, Y, false);
     grid.setWalkableAt(this.user.Location.X, this.user.Location.Y, true);
     return new PF.AStarFinder({ allowDiagonal: true, dontCrossCorners: false })
       .findPath(this.user.Location.X, this.user.Location.Y, to.X, to.Y, grid)
@@ -396,6 +554,7 @@ export class World {
     for (let step = 1; step <= distance; step++) {
       const point = { X: this.user.Location.X + dx * step, Y: this.user.Location.Y + dy * step };
       if (!this.grid.isInside(point.X, point.Y) || !this.grid.isWalkableAt(point.X, point.Y)) break;
+      if ([...this.spellObjects.values()].some((o) => o.definition.hearth && o.Location.X === point.X && o.Location.Y === point.Y)) break;
       if ([...this.entities.values()].some((e) => e.kind !== "item" && !e.Dead && !e.Hidden && e.visibilityAction !== "Hide" &&
           e.ObjectID !== this.user.ObjectID && e.Location?.X === point.X && e.Location?.Y === point.Y)) break;
       path.push(point);
@@ -408,6 +567,37 @@ export class World {
     this.chart();
     const [dx, dy] = directions[direction], X = this.user.Location.X + dx, Y = this.user.Location.Y + dy;
     return !this.grid.isInside(X, Y) || !this.grid.isWalkableAt(X, Y);
+  }
+  /// <summary>The trunk at a cell or right beside it, as the server's Woods.At, or the one whose crown hangs a little above.</summary>
+  trunkAt({ X, Y }, above = 0) {
+    const reach = [0, 1, -1];
+    for (let up = 0; up <= above; up++)
+      for (const y of reach) for (const x of reach) if (this.trunks?.has(`${X + x},${Y + y + up}`)) return { X: X + x, Y: Y + y + up };
+    return null;
+  }
+  treeAhead(direction) {
+    if (!this.wallAhead(direction)) return false;
+    const [dx, dy] = directions[direction];
+    return !!this.trunkAt({ X: this.user.Location.X + dx, Y: this.user.Location.Y + dy });
+  }
+  /// <summary>The way to a cell next to a tree from where the axe reaches it; null when there is none.</summary>
+  pathToTree(trunk) {
+    this.chart();
+    const { Location } = this.user, near = (p) => tileDistance(p, Location);
+    const stands = [];
+    for (let x = -2; x <= 2; x++)
+      for (let y = -2; y <= 2; y++) {
+        const p = { X: trunk.X + x, Y: trunk.Y + y };
+        if (!this.grid.isInside(p.X, p.Y) || !this.grid.isWalkableAt(p.X, p.Y)) continue;
+        const dx = Math.sign(-x), dy = Math.sign(-y);
+        if (!this.grid.isWalkableAt(p.X + dx, p.Y + dy)) stands.push(p); // faces something solid, a cell or less from the trunk
+      }
+    for (const p of stands.sort((a, b) => near(a) - near(b)).slice(0, 6)) {
+      if (!near(p)) return [];
+      const path = this.path(p);
+      if (path.length) return path;
+    }
+    return null;
   }
   walkPath(point) {
     if (!this.user) return [];
@@ -480,6 +670,7 @@ export class World {
     this.damageEvents = [];
     this.spellEffects = [];
     this.spellObjects.clear();
+    this.herbs.clear();
     this.missiles = [];
   }
   clearNodes() { this.clearEffects(); this.destroyNodes(); }
@@ -550,6 +741,52 @@ export class World {
         if (this.manifests.get(definition.library)?.frames[definition.start + i])
           this.texture(definition.library, definition.start + i, true);
     });
+  }
+  /// <summary>The wood of a campfire and the ring of stones around it, the near half of which stands before the flame.</summary>
+  drawHearth(objectID, { X, Y }) {
+    const key = `entity:hearth:${objectID}`;
+    let part = this.nodes.get(key);
+    if (!part) {
+      if (!this.hearthArt) { // asked for once, and drawn when it is there
+        this.hearthArt = { texture: null };
+        Assets.load(HEARTH.file).then((texture) => { this.hearthArt.texture = texture; }, (error) => console.warn("hearth", error));
+      }
+      if (!this.hearthArt.texture) return;
+      part = new Sprite(this.hearthArt.texture);
+      part.width = HEARTH.width; part.height = HEARTH.height;
+      this.objects.addChild(part);
+      this.nodes.set(key, part);
+    }
+    part.position.set(X * 48 + 24 + HEARTH.x, Y * 32 + 16 + HEARTH.y);
+    part.zIndex = Y * 32 + 32.04;
+    part.seen = this.tick;
+  }
+  drawLogs(objectID, { X, Y }) {
+    for (const near of [false, true]) {
+      const key = `entity:logs:${objectID}:${near}`;
+      let part = this.nodes.get(key);
+      if (!part) {
+        part = new Graphics();
+        if (!near) part.ellipse(0, 1, 24, 13).fill({ color: 0x120b06, alpha: 0.5 }).ellipse(0, 0, 16, 8).fill({ color: 0x1a0f08, alpha: 0.8 });
+        for (const stone of fireStones(near)) {
+          part.ellipse(stone.x + 2, stone.y + 2, stone.size, stone.size * 0.5).fill({ color: 0x000000, alpha: 0.35 })
+            .poly(stone.outline).fill(stone.colour).stroke({ width: 0.6, color: 0x2e2822, alpha: 0.7 })
+            .poly(stone.top).fill(stone.light)
+            .poly(stone.inner).fill({ color: 0xff8a30, alpha: 0.28 }); // lit from the fire's side
+        }
+        if (!near) {
+          for (const [x1, y1, x2, y2] of [[-12, 4, 9, -5], [12, 4, -9, -5], [-13, -1, 13, 1], [0, 6, 1, -8]])
+            part.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: 4.5, color: 0x2b1a0e, cap: "round" })
+              .moveTo(x1, y1 - 0.8).lineTo(x2, y2 - 0.8).stroke({ width: 2.4, color: 0x6a4323, cap: "round" });
+          part.ellipse(0, 0, 6, 3).fill({ color: 0xff7a1a, alpha: 0.8 });
+        }
+        this.objects.addChild(part);
+        this.nodes.set(key, part);
+      }
+      part.position.set(X * 48 + 24, Y * 32 + 17);
+      part.zIndex = Y * 32 + (near ? 32.06 : 32.04);
+      part.seen = this.tick;
+    }
   }
   // A label is built once and cached by object id, so a renamed object (S.ObjectName, which
   // is how a tamed monster and a title change announce themselves) needs the old one gone.
@@ -801,6 +1038,35 @@ export class World {
       console.warn("trees", error); // tried again on the next map
     }
   }
+  /// <summary>Leans a sprinter or a leaper the way they go, about their feet, and leaves fading pictures of them behind.</summary>
+  drawHaste(e, body, library, x, y, depth, now) {
+    const turn = lean(e, now), fast = e.leap || now < (e.sprintUntil || 0);
+    if (turn || e.leaning) {
+      const cos = Math.cos(turn), sin = Math.sin(turn), fx = x + 24, fy = y + 20;
+      for (const [key, node] of this.nodes) {
+        if (node.seen !== this.tick || !node.assetFrame) continue;
+        if (key !== `entity:${e.ObjectID}` && !["hair", "wing", "weapon", "weapon-effect"].some((part) => key.startsWith(`entity:${part}:${e.ObjectID}:`))) continue;
+        const dx = node.x - fx, dy = node.y - fy;
+        node.rotation = turn;
+        node.position.set(fx + dx * cos - dy * sin, fy + dx * sin + dy * cos);
+      }
+      e.leaning = !!turn;
+    }
+    if (!fast && !e.trail?.length) return;
+    e.trail = (e.trail || []).filter((ghost) => now - ghost.at < 220);
+    if (fast && !(now - (e.trail.at(-1)?.at ?? 0) < 45)) e.trail.push({ at: now, x, y, index: body.assetIndex, turn, id: this.ghosts = (this.ghosts || 0) % 1000 + 1 });
+    for (const ghost of e.trail) {
+      const age = now - ghost.at;
+      if (age < 30) continue;
+      const node = this.sprite(`entity:ghost:${e.ObjectID}:${ghost.id}`, library, ghost.index, ghost.x, ghost.y, depth - 0.4, this.objects, true);
+      if (node) { node.alpha = 0.34 * (1 - age / 220); node.tint = 0x9fc4ff; }
+    }
+  }
+  /// <summary>Green words that rise over the player: what they dug up. Several at once follow each other.</summary>
+  addFound(text) {
+    const now = performance.now(), last = this.found?.at(-1);
+    (this.found ||= []).push({ id: ++this.effectID, text, started: Math.max(now, (last?.started ?? -Infinity) + 700), location: { ...this.user.Location } });
+  }
   drawTree({ key, tree, z }) {
     let shadow = this.nodes.get(`${key}:shadow`);
     if (!shadow) {
@@ -856,6 +1122,19 @@ export class World {
   // Which action an actor is in right now, and when that action started. Native reads
   // this off ActionFeed and CurrentAction (MonsterObject.cs:471); the browser keeps
   // one timestamp per action instead of a queue.
+  drawCar(entity, car, now) {
+    if (!this.railArt) return;
+    // The whole car answers to the pointer as its body would.
+    for (const [key, side, lift] of [[`entity:${entity.ObjectID}`, "cart", -0.5], [`entity:front:${entity.ObjectID}`, "front", 0.5],
+      [`entity:wheels:${entity.ObjectID}`, "wheels", 0.6]]) {
+      let g = this.nodes.get(key);
+      if (!g) { g = new Sprite(); this.objects.addChild(g); this.nodes.set(key, g); }
+      showCar(g, car, side, this.railArt, now);
+      g.zIndex = carDepth(car) + lift;
+      g.visible = true;
+      g.seen = this.tick;
+    }
+  }
   // The far side goes under whoever is aboard and the near side over their legs.
   drawBoat(entity, boat, depth) {
     if (!this.boats.art) return;
@@ -989,14 +1268,16 @@ export class World {
     this.minimap.draw(this.map, u, this.entities, viewport, now);
     const rx = Math.ceil(this.app.screen.width / scale / 96) + 4,
       ry = Math.ceil(this.app.screen.height / scale / 64) + 8;
+    // Around the camera: whoever rides or leaps is cells away from where the server has them.
+    const cx = Math.round(ux), cy = Math.round(uy);
     for (
-      let y = Math.max(0, u.Location.Y - ry);
-      y < Math.min(this.map.height, u.Location.Y + ry);
+      let y = Math.max(0, cy - ry);
+      y < Math.min(this.map.height, cy + ry);
       y++
     )
       for (
-        let x = Math.max(0, u.Location.X - rx);
-        x < Math.min(this.map.width, u.Location.X + rx);
+        let x = Math.max(0, cx - rx);
+        x < Math.min(this.map.width, cx + rx);
         x++
       ) {
         const c = this.map.cells[y * this.map.width + x],
@@ -1014,6 +1295,8 @@ export class World {
             isRoughGround(this.map.libraries[c[0]], c[1]) ? this.roughTiles
               : goesWithOpenGround(this.map.libraries[c[0]], c[1]) ? this.openTiles : this.paving,
           );
+          if (this.dressed && this.pondEdge?.has(y * this.map.width + x))
+            this.sprite(`pond:${x},${y}`, this.map.libraries[c[0]], c[1], px, py, 0, this.banks);
         }
         const tileIndex = tileAnimationFrame(c, now);
         if (tileIndex >= 0) {
@@ -1072,6 +1355,7 @@ export class World {
       if (sprite) sprite.blendMode = object.animation.blend ? "add" : "normal";
       if (snowy && !shore && !object.animation.blend) this.snowOn(object.key);
     }
+    this.drawFlora(viewport);
     const dressed = !!this.groundFilters && !this.classicScenery;
     if (dressed !== this.dressed) {
       this.dressed = dressed;
@@ -1110,20 +1394,23 @@ export class World {
       const position = this.placeOf(e, now);
       const manual = manualDrawOffset(e);
       const px = position.X * 48, py = position.Y * 32;
-      const { boat } = position, afloat = !!boat;
-      const x = px + manual.x, y = py + manual.y + (afloat ? Boats.lift(boat) : 0);
-      let depth = entityDepth(py, e);
+      const { boat, car } = position, afloat = !!boat;
+      if (car && this.isCar(e)) { this.drawCar(e, car, now); continue; }
+      const up = e.leap && !afloat ? lift(e, now) : 0;
+      const x = px + manual.x, y = py + manual.y + (afloat ? Boats.lift(boat) : 0) - (car ? FLOOR : 0) - up;
+      let depth = entityDepth(py, e) + (up > 24 ? 100000 : 0); // over the roofs
+      if (car) depth = carDepth(car) + (position.Y - car.y) * 0.1;
       if (e.kind === "item") depth = itemDepth(depth, { x: x + 24, y: y + 16 }, corpses);
       const direction = afloat ? headingOf(boat.bearing, 8) : e.Direction || 0;
       // A transformed player is a different body entirely, with no gender offset of its
       // own (PlayerObject.cs:310-358).
       const transform = transformLayer(e);
-      const offset = transform ? transform.offset : e.kind === "player" && e.Gender === 1 ? 808 : 0;
+      const offset = transform ? transform.offset : e.kind === "player" && cutOf(e) === 1 ? 808 : 0;
       const library = e.kind === "item" ? "DNItems"
         : e.kind === "npc" ? `NPC/${String(e.Image).padStart(2, "0")}`
         : e.kind === "monster" ? `Monster/${String(e.Image).padStart(3, "0")}`
         : transform ? transform.library
-        : `CArmour/${String(Math.max(0, e.Armour || 0)).padStart(2, "0")}`;
+        : bodyLibrary(e);
       let action = null, index = -1;
       if (e.kind === "item") index = e.Image;
       else if (e.visibilityAction && e.kind === "monster") {
@@ -1146,7 +1433,7 @@ export class World {
         // phase is measured from that action's own start rather than from a wall clock.
         let resolved = this.resolveAction(e, library, position, now);
         // The boat does the moving.
-        if (afloat && MOVING_ACTIONS.has(resolved.action)) resolved = { action: "Standing" };
+        if ((afloat || car) && MOVING_ACTIONS.has(resolved.action)) resolved = { action: "Standing" };
         action = e.RidingMount ? (MOUNT_ACTIONS[resolved.action] || resolved.action) : resolved.action;
         if (transform) action = transformAction(action);
         const elapsed = advanceAction(e, resolved, now);
@@ -1158,8 +1445,8 @@ export class World {
             const sound = this.footsteps.sample(e.movedAt, step, e.running);
             if (sound !== null) this.onStep?.(sound);
           }
-          e.frameStep = step;
-          index = offset + frameIndex(f, direction, step);
+          e.frameStep = up ? Math.min(2, f.count - 1) : step; // held in mid-stride
+          index = offset + frameIndex(f, direction, e.frameStep);
         }
       }
       // MonsterObject.Draw picks DrawBlend over Draw when the action's own Blend byte is
@@ -1176,7 +1463,7 @@ export class World {
         if (mount) mount.tint = poisonTint(e.Poison);
       }
       if (afloat) this.drawBoat(e, boat, depth);
-      if (e.kind === "player" && !e.Dead && !afloat) {
+      if (e.kind === "player" && !e.Dead && !afloat && !car) {
         const key = `shadow:${e.ObjectID}`;
         let shadow = this.nodes.get(key);
         if (!shadow) {
@@ -1185,8 +1472,8 @@ export class World {
           this.objects.addChild(shadow);
           this.nodes.set(key, shadow);
         }
-        shadow.position.set(x + 24, y + 16);
-        shadow.zIndex = y + 31.5;
+        shadow.position.set(x + 24, y + up + 16);
+        shadow.zIndex = y + up + 31.5;
         shadow.seen = this.tick;
       }
       this.sprite(
@@ -1242,6 +1529,8 @@ export class World {
         body.tint = poison !== 0xffffff ? poison
           : action !== "Struck" && now < (e.struckUntil || 0) ? 0xffa39a : 0xffffff;
         body.blendMode = blend ? "add" : "normal";
+        // The white deer has the picture of the common one.
+        if (e.kind === "monster" && e.Name === "白鹿") body.filters ??= [this.whiten ??= whitening()];
       }
       if (body && !e.Dead && ["monster", "npc"].includes(e.kind) &&
           (e.ObjectID === hoveredID || e.ObjectID === this.selectedID)) {
@@ -1272,7 +1561,7 @@ export class World {
         const hair = hairLayer(e, body.assetIndex);
         if (hair) {
           const key = `entity:hair:${e.ObjectID}:${e.Hair}`;
-          this.sprite(key, hair.library, hair.index, x, y, depth + 0.1, this.objects, true);
+          this.sprite(key, hair.library, hair.index, x + (hair.x || 0), y + (hair.y || 0), depth + 0.1, this.objects, true);
           const sprite = this.nodes.get(key);
           if (sprite) sprite.tint = body.tint;
         }
@@ -1284,7 +1573,8 @@ export class World {
             wing.library, wing.index, x, y, depth + 0.05, this.objects, true);
           if (sprite) { sprite.blendMode = "add"; sprite.tint = body.tint; }
         }
-        const weapon = weaponLayer(action === "Harvest" ? { ...e, Weapon: 1, WeaponEffect: 0 } : e, body.assetIndex);
+        // Both hands are free in a sprint.
+        const weapon = now < (e.sprintUntil || 0) ? null : weaponLayer(action === "Harvest" ? { ...e, Weapon: 1, WeaponEffect: 0 } : e, body.assetIndex);
         if (weapon) {
           const key = `entity:weapon:${e.ObjectID}:${e.Weapon}`;
           const z = depth + (weapon.behind ? -0.25 : 0.25);
@@ -1299,6 +1589,7 @@ export class World {
           }
         }
       }
+      if (e.kind === "player" && body) this.drawHaste(e, body, library, x, y, depth, now);
       if (e.kind === "monster" && !e.Dead && now < (e.healthUntil || 0)) {
         const key = `health:${e.ObjectID}`;
         let bar = this.nodes.get(key);
@@ -1388,7 +1679,17 @@ export class World {
         sprite.blendMode = definition.blend ? "add" : "normal";
         sprite.alpha = definition.blend ? 0.8 : 1;
       }
+      if (definition.campfire) {
+        const { hearth } = definition;
+        if (hearth) this.drawHearth(objectID, object.Location); else this.drawLogs(objectID, object.Location);
+        if (sprite) { // a flame smaller than a fire wall's, on the wood
+          const size = hearth ? 0.4 : 0.6, foot = { x: object.Location.X * 48 + 24, y: object.Location.Y * 32 + 16 }, sink = hearth ? HEARTH.pit + 9 : 9;
+          sprite.scale.set(sprite.assetScale * size);
+          sprite.position.set(foot.x + (sprite.x - foot.x) * size, foot.y + (sprite.y - foot.y) * size + sink);
+        }
+      }
     }
+    this.drawHerbs(now, scale);
     this.spellEffects = this.spellEffects.filter((effect) => this.spellEffectLive(effect, now));
     for (const effect of this.spellEffects) {
       const [library, start, count, duration] = effect.effect;
@@ -1431,6 +1732,19 @@ export class World {
         x, y, y + 102, this.objects, true);
       if (sprite) sprite.blendMode = missile.blend ? "add" : "normal";
     }
+    this.found = (this.found || []).filter((line) => now - line.started < 2200);
+    for (const line of this.found) {
+      const key = `found:${line.id}`, elapsed = now - line.started;
+      let text = this.nodes.get(key);
+      if (!text) {
+        text = new Text({ text: line.text, style: { fontFamily: FONT, fontSize: TEXT_SIZE * 1.15 * this.textScale, fontWeight: "bold",
+          fill: "#6fe86f", stroke: { color: "#000000", width: 3 } }, resolution: 2 });
+        text.anchor.set(0.5, 1); this.overlay.addChild(text); this.nodes.set(key, text);
+      }
+      text.scale.set(1 / scale);
+      text.position.set(line.location.X * 48 + 24, line.location.Y * 32 - 84 - elapsed / 70);
+      text.alpha = Math.min(1, Math.max(0, elapsed) / 100, (2200 - elapsed) / 500); text.zIndex = 1000001; text.seen = this.tick;
+    }
     this.damageEvents = this.damageEvents.filter((event) => now - event.started < 900);
     for (const event of this.damageEvents) {
       const key = `damage:${event.id}`;
@@ -1447,7 +1761,9 @@ export class World {
       text.position.set(event.location.X * 48 + 15, event.location.Y * 32 - 75 - elapsed * (50 / 900));
       text.alpha = Math.min(1, (900 - elapsed) / 300); text.zIndex = 1000000; text.seen = this.tick;
     }
-    this.drawLighting([...this.entities.values(), u], u, scale, now);
+    const fires = [...this.spellObjects.values()].filter((o) => o.definition.campfire)
+      .map(({ Location, definition }) => ({ kind: "fire", Location, Light: definition.hearth ? 4 : 5 }));
+    this.drawLighting([...this.entities.values(), u, ...fires], u, scale, now);
     for (const [key, node] of this.nodes)
       if (node.seen !== this.tick) {
         node.destroy();

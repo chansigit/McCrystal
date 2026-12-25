@@ -15,3 +15,7 @@ test("a potion that raises a stat for a while says how long, not how worn it is"
   const info = { Name: "攻击神水", Type: 13, Shape: 3, Durability: 3, Stats: { MaxDC: 5 } };
   assert.deepEqual(itemLines({ CurrentDura: 3, MaxDura: 3, Count: 1 }, info), ["攻击 0-5", "持续 3 分钟"]);
 });
+test("meat and ore have a quality, not wear", () => {
+  const item = { CurrentDura: 8164, MaxDura: 10000, Count: 1 };
+  assert.deepEqual([14, 15].flatMap((Type) => itemLines(item, { Type })), ["品质 8", "品质 8（上等）"]);
+});

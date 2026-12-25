@@ -55,3 +55,8 @@ test("an unknown spell is ignored rather than drawn wrong", () => {
   assert.equal(spellObject(250), null);
   assert.equal(spellObjectFrame(null, 0), null);
 });
+
+test("a fire wall with the flag set is a campfire", () => {
+  assert.ok(spellObject(39, 0, true).campfire && !spellObject(39).campfire);
+  assert.equal(spellObject(39, 0, true).start, spellObject(39).start);
+});

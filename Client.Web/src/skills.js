@@ -281,6 +281,11 @@ export class Skills {
     this.stale = document.activeElement?.classList?.contains("skill-key") ?? false;
     if (this.stale) return;
     const grid = document.getElementById("skill-list"); grid.replaceChildren();
+    if (this.footwork && this.getUser()) grid.append(...this.footwork.rows((key) => {
+      const magic = this.getUser().Magics.find((entry) => entry.Key === key);
+      if (magic) this.assignKey(magic, 0);
+      setTimeout(() => this.render());
+    }));
     for (const magic of this.getUser()?.Magics || []) {
       const button = document.createElement("button"); button.className = "skill-entry";
       button.type = "button";

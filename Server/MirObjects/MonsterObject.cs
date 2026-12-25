@@ -505,6 +505,12 @@ namespace Server.MirObjects
         public MonsterType MonsterType { get; private set; } = MonsterType.Normal;
         private long NextRecallTime;
 
+        // How far a pet lets its master go: the edge of the screen, a little more while it has something to fight.
+        public const int PetReach = 10, FightingPetReach = 14;
+        // Or this far for this long, when a wall or a slow walk keeps it from catching up.
+        private const int PetNear = 4, PetPatience = 3000;
+        private long LeftBehindSince;
+
         public override string Name
         {
             get
@@ -1364,8 +1370,7 @@ namespace Server.MirObjects
             // Only teleport if needed
             if (CurrentMap != Master.CurrentMap)
             {
-                if (!Teleport(Master.CurrentMap, Master.Back))
-                    Teleport(Master.CurrentMap, Master.CurrentLocation);
+                Teleport(Master.CurrentMap, BesideMaster());
 
                 // Only show message if returning from frozen/waiting state
                 if (wasFrozen)
@@ -1374,6 +1379,40 @@ namespace Server.MirObjects
                 }
             }
         }
+
+        /// <summary>Whether a pet at this distance, left behind for so long, should come to its master at once.</summary>
+        public static bool TooFar(int distance, bool fighting, long behind) =>
+            distance > (fighting ? FightingPetReach : PetReach) || !fighting && distance > PetNear && behind >= PetPatience;
+
+        /// <summary>Brings a pet that has lost its master to their side. Traps and totems, which are not among the pets, stay put.</summary>
+        private void CatchUp()
+        {
+            if (CurrentMap != Master.CurrentMap || !CanMove || !Master.Pets.Contains(this)) return;
+
+            int distance = Functions.MaxDistance(CurrentLocation, Master.CurrentLocation);
+            if (distance <= PetNear || Target != null) LeftBehindSince = Envir.Time;
+
+            if (!TooFar(distance, Target != null, Envir.Time - LeftBehindSince)) return;
+
+            LeftBehindSince = Envir.Time;
+            Target = null;
+            Teleport(Master.CurrentMap, BesideMaster());
+        }
+
+        /// <summary>A free cell next to the master, behind them if possible; their own when there is none.</summary>
+        private Point BesideMaster()
+        {
+            Map map = Master.CurrentMap;
+            for (int i = 0; i < 8; i++)
+            {
+                // Behind first, then to both sides of that, and in front last.
+                int turn = 4 + (i % 2 == 0 ? i / 2 : -(i + 1) / 2);
+                Point point = Functions.PointMove(Master.CurrentLocation, (MirDirection)(((int)Master.Direction + turn + 8) % 8), 1);
+                if (map.ValidPoint(point) && map.GetCell(point).Objects?.Any(ob => ob.Blocking) != true) return point;
+            }
+            return Master.CurrentLocation;
+        }
+
         protected virtual void CompleteAttack(IList<object> data)
         {
             MapObject target = (MapObject)data[0];
@@ -1713,6 +1752,8 @@ namespace Server.MirObjects
                 {
                     if (!Functions.InRange(CurrentLocation, masterLocation, Globals.DataRange) || CurrentMap != masterMap)
                         PetRecall();
+
+                    CatchUp();
                 }
 
                 if (mode == PetMode.MoveOnly || mode == PetMode.None)
@@ -2107,6 +2148,7 @@ namespace Server.MirObjects
                 for (int i = 0; i < cell.Objects.Count; i++)
                 {
                     MapObject ob = cell.Objects[i];
+                    if (ob is Campfire) return false; // beasts keep out of the fire
                     if (!ob.Blocking || Race == ObjectType.Creature) continue;
 
                     return false;
@@ -2857,6 +2899,33 @@ namespace Server.MirObjects
             return b;
         }
 
+        /// <summary>The strokes it takes to get what a body carries.</summary>
+        private const int Strokes = 3;
+        private int dug;
+
+        /// <summary>Takes from a body what it carried. Harvested stays unset: it would show bones these have no picture of.</summary>
+        public override bool Harvest(PlayerObject player)
+        {
+            if (dug > Strokes || Envir.Carried.By(Info) is not { } thing) return false;
+            if (dug < Strokes && ++dug < Strokes) return true;
+            if (Envir.Random.Next(100) >= thing.Whole)
+            {
+                player.ReceiveChat(thing.Item.Type == ItemType.Weapon ? $"它的{thing.Item.FriendlyName}已经断了，没法用。" : $"{thing.Item.FriendlyName}挖破了，没法用。", ChatType.Hint);
+                dug++;
+                return true;
+            }
+            UserItem item = Envir.CreateDropItem(thing.Item);
+            if (!player.CanGainItem(item))
+            {
+                // It stays whole for whoever comes back with room.
+                player.ReceiveChat(GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.YouCannotCarryAnymore), ChatType.System);
+                return true;
+            }
+            dug++;
+            player.GainFound(item);
+            return true;
+        }
+
         public override Packet GetInfo()
         {
             return new S.ObjectMonster
@@ -2905,7 +2974,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -2930,7 +2999,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -2954,7 +3023,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -2979,7 +3048,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3004,7 +3073,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3028,7 +3097,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3052,7 +3121,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3077,7 +3146,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3101,7 +3170,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3125,7 +3194,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3151,7 +3220,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3175,7 +3244,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3205,7 +3274,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3230,7 +3299,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3254,7 +3323,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3278,7 +3347,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3303,7 +3372,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3327,7 +3396,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3352,7 +3421,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3377,7 +3446,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3401,7 +3470,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3426,7 +3495,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3451,7 +3520,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -3475,7 +3544,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {

@@ -235,7 +235,7 @@ namespace Client.MirObjects
 
                 if (realItem.Type == ItemType.Armour)
                 {
-                    Armour = realItem.Shape;
+                    Armour = realItem.Shape + (realItem.RequiredGender == (Gender == MirGender.Male ? RequiredGender.Female : RequiredGender.Male) ? Globals.OtherCut : 0);
                     WingEffect = realItem.Effect;
                 }
                 if (realItem.Type == ItemType.Weapon)

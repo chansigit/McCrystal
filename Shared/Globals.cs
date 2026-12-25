@@ -1,5 +1,8 @@
 ﻿public static class Globals
 {
+        /// <summary>Added to the shape of armour that a player wears cut for the other gender, wherever looks are told.</summary>
+        public const int OtherCut = 1000;
+
     public const string ProductCodename = "Crystal";
 
     public const int

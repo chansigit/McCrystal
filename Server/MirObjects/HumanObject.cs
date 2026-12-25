@@ -133,7 +133,7 @@ namespace Server.MirObjects
         // Simulations keep the classic run-up, which trained policies and recorded hashes rely on.
         private static bool InstantRun => Settings.InstantRun && !Settings.SimulationEnabled;
         // Superman carries any load.
-        private bool Overloaded => !GMNeverDie && CurrentBagWeight > Stats[Stat.BagWeight];
+        public bool Overloaded => !GMNeverDie && CurrentBagWeight > Stats[Stat.BagWeight];
         public virtual bool CanRun
         {
             get
@@ -954,7 +954,7 @@ namespace Server.MirObjects
 
                     if (CanGainItem(item))
                     {
-                        GainItem(item);
+                        GainFound(item);
                         Report.ItemChanged(item, item.Count, 2);
                     }
                     return;
@@ -1023,6 +1023,9 @@ namespace Server.MirObjects
 
             return true;
         }
+        /// <summary>Whether this character's gender may use a thing.</summary>
+        public bool Suits(ItemInfo info) => Settings.FreeDress || info.RequiredGender.HasFlag((RequiredGender)(1 << (int)Gender));
+
         protected bool CanUseItem(UserItem item)
         {
             if (item == null) return false;
@@ -1030,14 +1033,14 @@ namespace Server.MirObjects
             switch (Gender)
             {
                 case MirGender.Male:
-                    if (!item.Info.RequiredGender.HasFlag(RequiredGender.Male))
+                    if (!Suits(item.Info))
                     {
                         ReceiveChat(GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.NotFemale), ChatType.System);
                         return false;
                     }
                     break;
                 case MirGender.Female:
-                    if (!item.Info.RequiredGender.HasFlag(RequiredGender.Female))
+                    if (!Suits(item.Info))
                     {
                         ReceiveChat(GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.NotMale), ChatType.System);
                         return false;
@@ -1844,6 +1847,7 @@ namespace Server.MirObjects
                 if (realItem.Type == ItemType.Armour)
                 {
                     Looks_Armour = realItem.Shape;
+                    if (realItem.RequiredGender == (Gender == MirGender.Male ? RequiredGender.Female : RequiredGender.Male)) Looks_Armour += Globals.OtherCut;
                     Looks_Wings = realItem.Effect;
                 }
 
@@ -2562,7 +2566,45 @@ namespace Server.MirObjects
             if (Afloat) Sailed();
             return true;
         }
-        public bool Run(MirDirection dir)
+        /// <summary>Goes over whatever is ahead and lands so many cells on, a place already known to be good.</summary>
+        public void Leap(MirDirection dir, int cells, long airtime)
+        {
+            if (Hidden && !Sneaking)
+            {
+                RemoveBuff(BuffType.Hiding);
+                RemoveBuff(BuffType.MoonLight);
+                RemoveBuff(BuffType.DarkBody);
+            }
+            Moved();
+            Direction = dir;
+            Point landing = Functions.PointMove(CurrentLocation, dir, cells);
+            // Those who see the start see the flight, and those who only see the end see someone arrive.
+            Enqueue(new S.UserDash { Direction = dir, Location = landing });
+            Broadcast(new S.ObjectDash { ObjectID = ObjectID, Direction = dir, Location = landing });
+
+            CurrentMap.GetCell(CurrentLocation).Remove(this);
+            for (int gone = 0; gone < cells;)
+            {
+                int stretch = Math.Min(Globals.DataRange, cells - gone);
+                RemoveObjects(dir, stretch);
+                CurrentLocation = Functions.PointMove(CurrentLocation, dir, stretch);
+                gone += stretch;
+                if (gone == cells) CurrentMap.GetCell(CurrentLocation).Add(this);
+                AddObjects(dir, stretch);
+            }
+
+            SafeZoneInfo szi = CurrentMap.GetSafeZone(CurrentLocation);
+            if (szi != null) SetBindSafeZone(szi);
+            InSafeZone = szi != null;
+
+            CellTime = Envir.Time + airtime;
+            ActionTime = Envir.Time + airtime;
+            GetPlayerLocation();
+            SteppedOn(CurrentLocation);
+        }
+
+        /// <param name="sprint">The cells of a stride of a sprint (Footwork), which is quicker; 0 to run as ever.</param>
+        public bool Run(MirDirection dir, int sprint = 0)
         {
             if (Overloaded)
             {
@@ -2570,7 +2612,7 @@ namespace Server.MirObjects
             }
 
             bool afloat = Afloat;
-            var steps = afloat || RidingMount || ActiveSwiftFeet && !Sneaking ? 3 : 2;
+            var steps = sprint > 0 ? sprint : afloat || RidingMount || ActiveSwiftFeet && !Sneaking ? 3 : 2;
 
             if (!CanMove || !CanWalk || !CanRun)
             {
@@ -2665,9 +2707,9 @@ namespace Server.MirObjects
                 InSafeZone = false;            
 
             CellTime = Envir.Time + 500;
-            ActionTime = Envir.Time + GetDelayTime(MoveDelay);
+            ActionTime = Envir.Time + GetDelayTime(sprint > 0 ? Footwork.StrideTime : MoveDelay);
 
-            if (!RidingMount && !afloat)
+            if (!RidingMount && !afloat && sprint == 0)
                 _runCounter++;
 
             if (_runCounter > 10)
@@ -3353,6 +3395,7 @@ namespace Server.MirObjects
             if (Mined)
             {
                 if (Info.Equipment[(int)EquipmentSlot.Weapon] == null) return;
+                if (Woods.IsAxe(Info.Equipment[(int)EquipmentSlot.Weapon].Info)) { Chop(target); return; }
                 if (!Info.Equipment[(int)EquipmentSlot.Weapon].Info.CanMine) return;
                 if (Info.Equipment[(int)EquipmentSlot.Weapon].CurrentDura <= 0)//Stop dura 0 working. use below if you wish to break the item.
                     /*{
@@ -3422,6 +3465,27 @@ namespace Server.MirObjects
                     }
                 }
             }
+        }
+        private long toldBare;
+
+        /// <summary>A blow of the axe at what is ahead. It takes a tree, and now and then brings down a stick.</summary>
+        private void Chop(Point target)
+        {
+            UserItem axe = Info.Equipment[(int)EquipmentSlot.Weapon];
+            if (axe.CurrentDura <= 0 || CurrentMap.Woods.At(target) is not { } tree) return;
+            int? grade = Woods.Cut(tree, Envir.Time, most => Envir.Random.Next(most));
+            if (grade == null)
+            {
+                if (Envir.Time < toldBare) return;
+                toldBare = Envir.Time + 5000;
+                ReceiveChat("这棵树砍得差不多了，换一棵吧。", ChatType.Hint);
+                return;
+            }
+            DamageItem(axe, 5 + Envir.Random.Next(10));
+            if (grade < 0 || Envir.ItemInfoList.Find(i => Cook.IsWood(i) && i.Effect == grade) is not { } info) return;
+            UserItem stick = Envir.CreateFreshItem(info);
+            if (CanGainItem(stick)) GainFound(stick);
+            else ReceiveChat("背包满了，木柴没处放。", ChatType.Hint);
         }
         public virtual bool TryMagic()
         {
@@ -7889,11 +7953,11 @@ namespace Server.MirObjects
             switch (Gender)
             {
                 case MirGender.Male:
-                    if (!item.Info.RequiredGender.HasFlag(RequiredGender.Male))
+                    if (!Suits(item.Info))
                         return false;
                     break;
                 case MirGender.Female:
-                    if (!item.Info.RequiredGender.HasFlag(RequiredGender.Female))
+                    if (!Suits(item.Info))
                         return false;
                     break;
             }
@@ -7987,6 +8051,14 @@ namespace Server.MirObjects
 
             return true;
         }
+        /// <summary>Takes what was dug, mined or cut, and says so. The web client shows these words in green (main.js).</summary>
+        public void GainFound(UserItem item)
+        {
+            string what = item.Info.FriendlyName + (item.Count > 1 ? $" x{item.Count}" : "");
+            GainItem(item);
+            ReceiveChat($"{what} 已获得", ChatType.Hint);
+        }
+
         public void GainItem(UserItem item)
         {
             //CheckItemInfo(item.Info);
@@ -8045,7 +8117,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8069,7 +8141,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8092,7 +8164,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8116,7 +8188,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8140,7 +8212,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8163,7 +8235,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8186,7 +8258,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8210,7 +8282,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8233,7 +8305,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8256,7 +8328,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8280,7 +8352,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8303,7 +8375,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8332,7 +8404,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8356,7 +8428,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8379,7 +8451,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8402,7 +8474,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8426,7 +8498,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8449,7 +8521,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8473,7 +8545,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8497,7 +8569,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8520,7 +8592,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8544,7 +8616,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8568,7 +8640,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {
@@ -8591,7 +8663,7 @@ namespace Server.MirObjects
 
                             Cell cell = CurrentMap.GetCell(x, y);
 
-                            if (!cell.Valid || cell.Objects == null) continue;
+                            if (cell.Objects.Count == 0) continue;
 
                             for (int i = 0; i < cell.Objects.Count; i++)
                             {

@@ -28,6 +28,7 @@ namespace Server.MirEnvir
         public Door[,] DoorIndex;
         public List<Door> Doors = new List<Door>();
         public MineSpot[,] Mine;
+        public readonly Woods Woods = new Woods();
         public long LightningTime, FireTime;
         public int MonsterCount;
 
@@ -148,6 +149,8 @@ namespace Server.MirEnvir
                         Cells[x, y] = Cell.HighWall; //No Floor Tile.
 
                     if (Cells[x, y] == null) Cells[x, y] = new Cell { Attribute = CellAttribute.Walk };
+
+                    Woods?.See(x, y, fileBytes[offSet + 6], (BitConverter.ToInt16(fileBytes, offSet) & 0x7FFF) - 1);
 
                     offSet += 2;
 

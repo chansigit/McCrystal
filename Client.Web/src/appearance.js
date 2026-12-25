@@ -1,7 +1,19 @@
+import { HAIR_SHIFT } from "./hair-shift.js";
+
 export function equippedWeapon(item, info) {
   if (!item || !info || (info.Durability > 0 && item.CurrentDura === 0)) return { Weapon: -1, WeaponEffect: 0 };
   return { Weapon: info.Shape, WeaponEffect: info.Effect || 0 };
 }
+
+/// <summary>Added to the shape of clothes cut for the other gender: Globals.OtherCut.</summary>
+const OTHER_CUT = 1000;
+/// <summary>What a character of a gender looks like in this armour, as the server tells it of others.</summary>
+export function armourLook(info, gender) {
+  return (info?.Shape || 0) + (info?.RequiredGender === (gender === 1 ? 1 : 2) ? OTHER_CUT : 0);
+}
+export const bodyLibrary = (actor) => `CArmour/${String(Math.max(0, actor.Armour || 0) % OTHER_CUT).padStart(2, "0")}`;
+/// <summary>The gender the clothes are cut for, whose body is drawn: 1 for women.</summary>
+export const cutOf = (actor) => (actor.Armour >= OTHER_CUT ? 1 - (actor.Gender || 0) : actor.Gender || 0);
 
 // Data/CHair holds 00..08 and MLibrary.InitLibrary sizes the array from the highest
 // numbered file, so PlayerObject.SetLibraries draws nothing for a larger Hair value.
@@ -17,7 +29,11 @@ export function hairLayer(actor, bodyFrame) {
   if (!Number.isInteger(actor.Hair) || actor.Hair < 0 || actor.Hair >= HAIR_LIBRARIES) return null;
   // Assassins and Archers only use AHair/ARHair with their alternate body sets, which the
   // web client does not draw yet; CHair is what matches the CArmour frames it does draw.
-  return { library: `CHair/${String(actor.Hair).padStart(2, "0")}`, index: bodyFrame };
+  const library = `CHair/${String(actor.Hair).padStart(2, "0")}`;
+  if (cutOf(actor) === (actor.Gender || 0)) return { library, index: bodyFrame };
+  // In clothes cut for the other gender the head and its hair stay one's own, moved to where the head is there.
+  const woman = actor.Gender === 1, frame = bodyFrame - (woman ? 0 : 808), way = woman ? -1 : 1;
+  return { library, index: frame + (woman ? 808 : 0), x: way * (HAIR_SHIFT[frame * 2] || 0), y: way * (HAIR_SHIFT[frame * 2 + 1] || 0) };
 }
 
 export function weaponLayer(actor, bodyFrame) {
@@ -27,7 +43,7 @@ export function weaponLayer(actor, bodyFrame) {
       (actor.Class === 4 && actor.Weapon >= 200)) return null;
   return {
     library: `CWeapon/${String(actor.Weapon).padStart(2, "0")}`,
-    index: bodyFrame - (actor.Gender === 1 ? 808 : 0) + (actor.Gender === 1 ? 416 : 0),
+    index: bodyFrame - (cutOf(actor) === 1 ? 808 - 416 : 0),
     behind: [0, 5, 6, 7].includes(actor.Direction || 0),
     effectLibrary: actor.WeaponEffect > 0 ? `CWeaponEffect/${String(actor.WeaponEffect).padStart(2, "0")}` : null,
   };
@@ -59,7 +75,7 @@ export function wingLayer(actor, frames, direction, step) {
   const cursor = Math.min(Math.max(0, step), Math.max(0, e.count - 1));
   return {
     library: `CHumEffect/${String(wing - 1).padStart(2, "0")}`,
-    index: e.start + direction * (e.count + e.skip) + cursor + wingOffset(actor.Gender),
+    index: e.start + direction * (e.count + e.skip) + cursor + wingOffset(cutOf(actor)),
   };
 }
 

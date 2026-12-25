@@ -76,6 +76,13 @@ public static class Program
         // has to run after both maps and monsters.
         var spawns = SpawnStage.Convert(geeM2.Spawns(), geeM2.Guards(), maps.Maps, monsters.Monsters);
         var conquests = ConquestStage.Convert(geeM2.CastleDirectory, maps.Maps, monsters.Monsters, npcs.Npcs);
+        int respawns = spawns.Count;
+        Extras.AddItems(items.Items);
+        Extras.AddHerbs(items.Items, npcs.Npcs, npcs.Scripts, maps.Maps, Path.Combine(packDirectory, "Envir"));
+        Extras.AddToShops(npcs.Scripts);
+        Extras.AddTailoring(npcs.Scripts, items.Items);
+        Extras.AddDrops(drops.Files);
+        Extras.AddDeer(monsters.Monsters, drops.Files, maps.Maps, ref respawns);
         int errors = magics.Errors + items.Errors + maps.Errors + npcs.Errors
             + monsters.Errors + drops.Errors + spawns.Errors + recipes.Errors + conquests.Errors;
 
@@ -117,7 +124,7 @@ public static class Program
         envir.NPCIndex = npcs.Npcs.Count;
         envir.MonsterInfoList.AddRange(monsters.Monsters);
         envir.MonsterIndex = monsters.Monsters.Count;
-        envir.RespawnIndex = spawns.Count;
+        envir.RespawnIndex = respawns;
         envir.ConquestInfoList.AddRange(conquests.Conquests);
         envir.ConquestIndex = conquests.Conquests.Count;
         envir.SaveDB();
@@ -158,11 +165,12 @@ public static class Program
         // and nothing reaches back into ThirdParty at run time.
         var mapTarget = ContentPack.Current.MapPath;
         Directory.CreateDirectory(mapTarget);
-        foreach (var file in maps.MapFiles)
+        // All but the valley, whose ground is our own: Tools/MapArt/valley.py makes it from the original.
+        foreach (var file in maps.MapFiles.Where(f => Path.GetFileName(f) != "2.map" || !File.Exists(Path.Combine(mapTarget, "2.map"))))
             File.Copy(file, Path.Combine(mapTarget, Path.GetFileName(file)), true);
         Console.WriteLine($"写入 {ContentPack.Current.DatabasePath}：" +
             $"{magics.Magics.Count} 个技能，{items.Items.Count} 件物品，{maps.Maps.Count} 张地图" +
-            $"，{npcs.Npcs.Count} 个 NPC，{monsters.Monsters.Count} 只怪，{spawns.Count} 个刷怪点" +
+            $"，{npcs.Npcs.Count} 个 NPC，{monsters.Monsters.Count} 只怪，{respawns} 个刷怪点" +
             $"，{conquests.Conquests.Count} 座城" +
             $"（复制了 {maps.MapFiles.Count} 个地图文件，{npcs.Scripts.Count} 个脚本，" +
             $"{drops.Files.Count} 张爆率表，{recipes.Files.Count} 条配方）");

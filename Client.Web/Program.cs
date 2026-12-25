@@ -33,9 +33,16 @@ var packPath = args.SkipWhile(a => a != "--pack").Skip(1).FirstOrDefault()
     ?? Environment.GetEnvironmentVariable("MCCRYSTAL_PACK");
 var mapRoot = args.SkipWhile(a => a != "--maps").Skip(1).FirstOrDefault()
     ?? Environment.GetEnvironmentVariable("MCCRYSTAL_MAP_ROOT");
-if (string.IsNullOrWhiteSpace(mapRoot) && !string.IsNullOrWhiteSpace(packPath))
+string? railway = null, envir = null; // the pack's Envir/Railway.txt, and Envir itself
+if (!string.IsNullOrWhiteSpace(packPath))
 {
-    try { mapRoot = Server.ContentPacks.ContentPack.Load(packPath).MapPath; }
+    try
+    {
+        var pack = Server.ContentPacks.ContentPack.Load(packPath);
+        if (string.IsNullOrWhiteSpace(mapRoot)) mapRoot = pack.MapPath;
+        envir = Path.GetFullPath(pack.EnvirPath);
+        railway = Path.Combine(envir, "Railway.txt");
+    }
     catch (Exception e) when (e is IOException or UnauthorizedAccessException or YamlDotNet.Core.YamlException)
     {
         Console.Error.WriteLine($"Could not read pack {packPath}: {e.Message}");
@@ -106,6 +113,10 @@ app.MapGet("/assets/map", (string name, GameAssets assets) =>
 });
 app.MapGet("/assets/mapart", (string name, GameAssets assets) =>
     assets.MapArt(name) is { } path ? Results.File(path, "image/webp") : Results.NotFound());
+app.MapGet("/assets/railway", () => File.Exists(railway) ? Results.File(railway, "text/plain; charset=utf-8") : Results.NotFound());
+foreach (var (name, file) in new[] { ("herbal", "Herbal.txt"), ("herbs", "Herbs.txt") })
+    app.MapGet($"/assets/{name}", () => envir != null && File.Exists(Path.Combine(envir, file))
+        ? Results.File(Path.Combine(envir, file), "text/plain; charset=utf-8") : Results.NotFound());
 app.Map("/game", async context =>
 {
     var origin = context.Request.Headers.Origin.ToString();
