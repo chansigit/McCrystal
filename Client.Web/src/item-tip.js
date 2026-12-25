@@ -31,7 +31,7 @@ export function itemLines(item, info) {
   if (isHerb(info)) {
     const herb = herbal.byName.get(info.Name);
     return [...(herb ? [`${herb.kind} · 性${herb.warmth} · 味${[...herb.tastes].join("、")}${herb.poison ? ` · ${herb.poison}` : ""}`] : []),
-      ...(isSpice(info) ? spiceLines(info) : ["有毒，找采药老人用药炉炮制后才能入药"]), "毒蛇山谷的采药老人收购", `数量 ${item.Count}`, `重量 ${info.Weight}`];
+      ...(isSpice(info) ? spiceLines(info) : ["有毒，找白景琦用药炉炮制后才能入药"]), "毒蛇山谷的白景琦收购", `数量 ${item.Count}`, `重量 ${info.Weight}`];
   }
   if (isTreated(info)) return ["炮制过，毒已去尽，可以配药", `数量 ${item.Count}`, `重量 ${info.Weight}`];
   if (isSpice(info)) return [...spiceLines(info), `数量 ${item.Count}`, `重量 ${info.Weight}`];
