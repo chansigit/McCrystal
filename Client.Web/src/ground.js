@@ -7,7 +7,8 @@
 // Paving and rock keep the old picture: its noise is averaged away, it gets the grain of stone, and the steps in
 // brightness between tiles are smoothed. The pictures are made by Tools/GroundArt.
 import { Assets, defaultFilterVert, Filter, GlProgram, Matrix, RenderTexture } from "pixi.js";
-import { isWetTile, wholeTarget } from "./water.js";
+import { NOISE, noiseSampler } from "./noise.js";
+import { isWetTile, samplers, shrink, wholeTarget } from "./water.js";
 
 const OPEN = [
   [0, 8], [10, 13], [15, 23], [25, 33], [49, 73], [80, 83], [103, 204], [230, 272], [275, 388], [400, 433],
@@ -46,18 +47,7 @@ uniform highp vec4 uInputSize;
 uniform highp vec4 uInputClamp;
 uniform highp vec4 uOutputFrame;
 uniform highp vec3 uWorld;   // where the world's corner is on screen, and its scale
-
-float hash(vec2 p) {
-  p = mod(p, 1024.0);
-  vec3 q = fract(vec3(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
+${NOISE}
 float grey(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
 vec4 look(vec2 off) { return texture(uTexture, clamp(vTextureCoord + off, uInputClamp.xy, uInputClamp.zw)); }
 // A picture that repeats, taken from two places by turns so that it is not seen to.
@@ -72,26 +62,27 @@ vec3 grain(sampler2D picture, vec2 world, vec2 size) {
 // The broad colour of the ground: each spot blurred with what lies up to 13 world pixels around it.
 // It is worked out on a picture a quarter as wide and high, as every spot of it looks at 24 others.
 const FAR = 4;
-const broad = `${head}
+const wide = `${head}
+uniform sampler2D uFew;      // that small picture
+vec4 about(vec2 off) { return texture(uFew, (vTextureCoord * uInputSize.xy + off * uWorld.z) / uOutputFrame.zw); }`;
+const broad = `${wide}
 void main() {
-  vec2 px = uWorld.z * uInputSize.zw;
   vec4 far = vec4(0.0);
   for (int i = 0; i < 24; i++) {
     float a = float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 24.0) * 13.0;
-    far += look(vec2(cos(a), sin(a) * 0.8) * r * px);
+    far += about(vec2(cos(a), sin(a) * 0.8) * r);
   }
   finalColor = far / 24.0;
 }`;
 
 // What the dry spots within 34 world pixels look like, and what the wet ones do; and how many there are.
-const shoreSide = (weight) => `${head}
+const shoreSide = (weight) => `${wide}
 void main() {
-  vec2 px = uWorld.z * uInputSize.zw;
   vec4 sum = vec4(0.0);
   float all = 0.0;
   for (int i = 0; i < 40; i++) {
     float a = float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 40.0) * 34.0;
-    vec4 c = look(vec2(cos(a), sin(a) * 0.8) * r * px);
+    vec4 c = about(vec2(cos(a), sin(a) * 0.8) * r);
     float wet = smoothstep(-0.02, 0.24, c.b - c.r);
     sum += vec4(c.rgb, 1.0) * c.a * ${weight};
     all += c.a;
@@ -105,28 +96,26 @@ const LEAFY = `
 float leafy(vec3 c) {
   return smoothstep(-0.13, 0.04, (c.g - c.r) / max(grey(c), 0.05)) * smoothstep(-0.16, -0.28, (c.b - c.r) / max(grey(c), 0.05));
 }`;
-const lawn = `${head}${LEAFY}
+const lawn = `${wide}${LEAFY}
 void main() {
-  vec2 px = uWorld.z * uInputSize.zw;
   vec4 sum = vec4(0.0);
   float all = 0.0;
   for (int i = 0; i < 40; i++) {
     float a = float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 40.0) * 32.0;
-    vec4 c = look(vec2(cos(a), sin(a) * 0.8) * r * px);
+    vec4 c = about(vec2(cos(a), sin(a) * 0.8) * r);
     sum += vec4(c.rgb, 1.0) * c.a * leafy(c.rgb);
     all += c.a;
   }
   finalColor = vec4(sum.rgb / max(sum.a, 0.001), sum.a / max(all, 0.001));
 }`;
-const bare = `${head}${LEAFY}
+const bare = `${wide}${LEAFY}
 void main() {
-  vec2 px = uWorld.z * uInputSize.zw;
   vec4 sum = vec4(0.0);
   vec2 wide = vec2(0.0);
   for (int i = 0; i < 48; i++) {
     float a = float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 48.0);
-    vec2 way = vec2(cos(a), sin(a) * 0.8) * r * px;
-    vec4 c = look(way * 40.0), d = look(way * 150.0);
+    vec2 way = vec2(cos(a), sin(a) * 0.8) * r;
+    vec4 c = about(way * 40.0), d = about(way * 150.0);
     sum += vec4(c.rgb, 1.0) * c.a * (0.002 + (1.0 - leafy(c.rgb)) * smoothstep(-0.02, -0.08, c.b - c.r));
     wide += vec2(leafy(d.rgb), 1.0) * d.a;
   }
@@ -270,8 +259,8 @@ class GroundFilter extends Filter {
       glProgram: GlProgram.from({ vertex, fragment, name }),
       resources: {
         groundUniforms: { uWorld: { value: new Float32Array(3), type: "vec3<f32>" }, uBanks: { value: 0, type: "f32" } },
-        ...Object.fromEntries(Object.entries(pictures).flatMap(([key, texture]) =>
-          [[key, texture.source], [`${key}Sampler`, texture.source.style]])),
+        ...(fragment.includes("uNoise") ? noiseSampler() : {}),
+        ...samplers(pictures),
       },
       resolution: "inherit",
     });
@@ -285,15 +274,17 @@ class GroundFilter extends Filter {
 
 class OpenGroundFilter extends GroundFilter {
   constructor(pictures) {
-    const [uFar, uLawn, uBare, uDry, uWet, uBank] = [0, 1, 2, 3, 4, 5].map(() => RenderTexture.create({ width: 16, height: 16, scaleMode: "linear" }));
+    const [uFew, uFar, uLawn, uBare, uDry, uWet, uBank] = [0, 1, 2, 3, 4, 5, 6].map(() => RenderTexture.create({ width: 16, height: 16, scaleMode: "linear" }));
     super("open-ground", openGround, { ...pictures, uFar, uLawn, uBare, uDry, uWet, uBank });
     this.bankPicture = uBank;
-    const small = (name, fragment) => new GroundFilter(name, fragment, {}, wholeTarget);
-    this.small = [[small("broad-ground", broad), uFar], [small("lawn", lawn), uLawn], [small("bare", bare), uBare]];
-    this.banks = [[small("dry-side", shoreSide("(0.01 + smoothstep(-0.05, -0.17, c.b - c.r))")), uDry], [small("wet-side", shoreSide("wet")), uWet]];
+    const small = (name, fragment) => new GroundFilter(name, fragment, fragment === shrink ? {} : { uFew }, wholeTarget);
+    // Each small picture, and how many of the world's pixels one spot of it covers: the wider the blur, the more.
+    this.small = [[small("few", shrink), uFew, 1], [small("broad-ground", broad), uFar, 2], [small("lawn", lawn), uLawn, 4], [small("bare", bare), uBare, 6]];
+    this.banks = [[small("dry-side", shoreSide("(0.01 + smoothstep(-0.05, -0.17, c.b - c.r))")), uDry, 2], [small("wet-side", shoreSide("wet")), uWet, 2]];
   }
   move(x, y, scale) {
     super.move(x, y, scale);
+    this.scale = scale;
     for (const [filter] of [...this.small, ...this.banks]) filter.move(x, y, scale);
   }
   /// <summary>Notes where the river banks lie, or that there are none. Painted before the ground is.</summary>
@@ -307,9 +298,10 @@ class OpenGroundFilter extends GroundFilter {
       transform: new Matrix(scale * across, 0, 0, scale * down, x * across, y * down) });
   }
   apply(manager, input, output, clear) {
-    const width = Math.ceil(input.source.pixelWidth / FAR), height = Math.ceil(input.source.pixelHeight / FAR);
     const banked = this.resources.groundUniforms.uniforms.uBanks > 0;
-    for (const [filter, target] of banked ? [...this.small, ...this.banks] : this.small) {
+    for (const [filter, target, spot] of banked ? [...this.small, ...this.banks] : this.small) {
+      const by = Math.max(2, spot * this.scale * input.source.resolution);
+      const width = Math.ceil(input.source.pixelWidth / by), height = Math.ceil(input.source.pixelHeight / by);
       if (target.width !== width || target.height !== height) target.resize(width, height);
       manager.applyFilter(filter, input, target, true);
     }

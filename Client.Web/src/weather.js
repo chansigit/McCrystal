@@ -1,7 +1,8 @@
 // Rain, snow and fog. The server says what the weather is (WeatherSetting on the map packets
 // and S.MapWeather); here it comes on and goes off by degrees. Two passes draw it: one over the
 // ground, for what the weather does to it, and one over the scene, for what is in the air.
-import { defaultFilterVert, Filter, Geometry, GlProgram, Mesh, Shader, UniformGroup } from "pixi.js";
+import { defaultFilterVert, Filter, Geometry, GlProgram, Mesh, RenderTexture, Shader, UniformGroup } from "pixi.js";
+import { NOISE, noiseSampler } from "./noise.js";
 
 const FOG = 1, SNOW = 32, RAIN = 64, LIGHT = 1024, HEAVY = 2048;
 
@@ -55,28 +56,44 @@ export class Sky {
   get onGround() { return this.wet > 0.005 || this.cover > 0.005; }
 }
 
-const NOISE = `
+const HASH = `
 highp float hash(highp vec2 p) {
   highp vec3 q = fract(vec3(mod(p, 4096.0).xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
   return fract((q.x + q.y) * q.z);
 }
-highp float noise(highp vec2 p) {
-  highp vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
 `;
 
 // Snow lies in patches first and joins up; it stays off water, and thin in the shade and in
-// cracks, which leaves a roof its tiles and a tree its leaves.
+// cracks, which leaves a roof its tiles and a tree its leaves. Where it lies first does not change,
+// so that is painted once, on a square that repeats, and only looked up: a town has many roofs.
+const SQUARE = 1024;
+const patches = `
+in highp vec2 vAt;
+out vec4 finalColor;
+${HASH}
+// Noise with so many squares to a side that its far edge meets its near one.
+float tiled(highp vec2 p, float cells, float salt) {
+  p *= cells;
+  highp vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  highp vec2 a = mod(i, cells) + salt, b = mod(i + 1.0, cells) + salt;
+  return mix(mix(hash(a), hash(vec2(b.x, a.y)), f.x), mix(hash(vec2(a.x, b.y)), hash(b), f.x), f.y);
+}
+void main() {
+  float lie = tiled(vAt, 16.0, 0.0) * 0.42 + tiled(vAt, 53.0, 90.0) * 0.30 + tiled(vAt, 215.0, 300.0) * 0.17;
+  float relief = tiled(vAt + 0.6 / 35.0, 35.0, 700.0) - tiled(vAt + vec2(0.52, 0.68) / 35.0, 35.0, 700.0); // of two places close by
+  finalColor = vec4(lie, relief * 2.0 + 0.5, 0.0, 1.0);
+}`;
 const SNOW_LIES = `
+uniform sampler2D uPatches;
 vec3 snowed(vec3 color, highp vec2 p, float cover, float water) {
   float grey = dot(color, vec3(0.3, 0.59, 0.11));
-  float lie = noise(p * 0.016) * 0.42 + noise(p * 0.052 + 9.0) * 0.30 + noise(p * 0.21) * 0.17 + (0.5 - grey) * 0.28 + 0.05;
+  vec2 patchy = texture(uPatches, p / ${SQUARE}.0).rg;
+  float lie = patchy.x + (0.5 - grey) * 0.28 + 0.05;
   float deep = cover * 1.18;
   float snow = smoothstep(lie - 0.16, lie + 0.20, deep) * smoothstep(0.0, 0.08, deep) * (1.0 - water);
-  float relief = noise(p * 0.034 + 0.6) - noise(p * 0.034 + vec2(0.52, 0.68));
+  float relief = (patchy.y - 0.5) * 0.5;
   vec3 white = vec3(0.80, 0.84, 0.90) * (0.93 + 0.32 * relief + 0.07 * hash(floor(p * vec2(1.5, 1.0)))) * (0.78 + 0.50 * grey);
   return mix(color, white, snow * 0.86 * mix(0.22, 1.0, smoothstep(0.05, 0.34, grey)));
 }
@@ -91,7 +108,7 @@ uniform highp vec4 uOutputFrame;
 uniform highp vec3 uWorld;
 uniform highp float uTime;
 uniform highp vec3 uGround;   // rain falling, wetness, snow lying
-${NOISE}${SNOW_LIES}
+${HASH}${NOISE}${SNOW_LIES}
 // Rings where drops land: in each square of a grid one drop at a time, each time elsewhere.
 float drops(highp vec2 p, float share) {
   highp vec2 cell = floor(p);
@@ -137,7 +154,13 @@ uniform highp vec2 uScreen;
 uniform highp vec3 uWorld;
 uniform highp float uTime;
 uniform highp vec4 uAir;      // rain, snow, fog, lightning
-${NOISE}
+${HASH}
+// Worked out, not looked up as elsewhere: this covers the screen, and asks for little of it.
+highp float noise(highp vec2 p) {
+  highp vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
 // One sheet of rain: slanted columns, in each of them drops one above the other.
 float sheet(highp vec2 p, highp vec2 size, float speed, float share) {
   p.x += p.y * 0.17;
@@ -199,15 +222,25 @@ void main() {
   finalColor = vec4(color, alpha);
 }`;
 
+/// <summary>Paints where snow lies first.</summary>
+export function paintPatches(renderer) {
+  const target = RenderTexture.create({ width: SQUARE, height: SQUARE, resolution: 1, scaleMode: "linear", addressMode: "repeat" });
+  const geometry = new Geometry({ attributes: { aPosition: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]) }, indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]) });
+  const mesh = new Mesh({ geometry, shader: Shader.from({ gl: { vertex: airVertex, fragment: patches, name: "patches" }, resources: {} }) });
+  renderer.render({ container: mesh, target });
+  mesh.destroy();
+  return target;
+}
+
 /// <summary>Rain and snow on the ground. Goes after the water, which it can tell by its colour.</summary>
 export class GroundWeather extends Filter {
-  constructor() {
+  constructor(patches) {
     super({
       glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment: ground, name: "ground-weather" }),
       resources: { groundUniforms: {
         uWorld: { value: new Float32Array(3), type: "vec3<f32>" }, uTime: { value: 0, type: "f32" },
         uGround: { value: new Float32Array(3), type: "vec3<f32>" },
-      } },
+      }, uPatches: patches.source, uPatchesSampler: patches.source.style, ...noiseSampler() },
       resolution: "inherit",
     });
   }
@@ -261,7 +294,7 @@ uniform sampler2D uTexture;
 uniform vec4 uColor;
 uniform highp vec3 uWorld;
 uniform highp float uCover;
-${NOISE}${SNOW_LIES}
+${HASH}${SNOW_LIES}
 void main() {
   vec4 color = texture(uTexture, vUV);
   if (color.a < 0.004) discard;
@@ -271,7 +304,8 @@ void main() {
 
 /// <summary>Snow on the things that stand in the world.</summary>
 export class SnowOnThings {
-  constructor() {
+  constructor(patches) {
+    this.patches = patches;
     this.uniforms = new UniformGroup({ uWorld: { value: new Float32Array(3), type: "vec3<f32>" }, uCover: { value: 0, type: "f32" } });
     this.shaders = new WeakMap();
   }
@@ -282,7 +316,8 @@ export class SnowOnThings {
     let shader = this.shaders.get(texture);
     if (!shader) this.shaders.set(texture, shader = Shader.from({
       gl: { vertex: thingVertex, fragment: thing, name: "snow-on-things" },
-      resources: { uTexture: texture.source, uSampler: texture.source.style, snowUniforms: this.uniforms },
+      resources: { uTexture: texture.source, uSampler: texture.source.style, snowUniforms: this.uniforms,
+        uPatches: this.patches.source, uPatchesSampler: this.patches.source.style },
     }));
     return shader;
   }
