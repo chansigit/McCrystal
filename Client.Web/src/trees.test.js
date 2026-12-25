@@ -36,6 +36,24 @@ test("a place always grows the same tree, and places differ", () => {
   const plant = (x, y) => plantTree({ kind: maple, x, y });
   assert.deepEqual(plant(10, 20), plant(10, 20));
   const arts = new Set(Array.from({ length: 60 }, (_, i) => plant(i * 3, i * 7).art));
-  assert.deepEqual([...arts].sort(), ["maple-1", "maple-2", "maple-3"]);
+  assert.deepEqual([...arts].sort(), maple.variants.map((n) => `maple-${n}`));
   for (let i = 0; i < 500; i++) assert.ok(chance(i, i * 31) >= 0 && chance(i, i * 31) < 1);
+});
+
+test("each of the seven kinds is found in its own strips, side by side with the others", () => {
+  assert.equal(KINDS.length, 7);
+  const forest = KINDS.flatMap((kind, k) => kind.offsets.map((o, i) =>
+    ({ x: 40 + k * 3 + i - (kind.offsets.length >> 1), y: 50 + k + o - kind.offsets[kind.offsets.length >> 1], index: kind.first + i })));
+  assert.equal(new Set(forest.map((s) => s.index)).size, forest.length); // no strip belongs to two kinds
+  const trees = findTrees(forest);
+  assert.deepEqual(trees.map((t) => `${t.kind.name}:${t.x},${t.y}`).sort(), KINDS.map((kind, k) => `${kind.name}:${40 + k * 3},${50 + k}`).sort());
+});
+
+test("every picture a tree may ask for is there", async () => {
+  const { readFile, access } = await import("node:fs/promises");
+  const folder = new URL("../wwwroot/trees/", import.meta.url);
+  const art = JSON.parse(await readFile(new URL("trees.json", folder)));
+  const wanted = KINDS.flatMap((kind) => kind.variants.map((n) => `${kind.name}-${n}`));
+  assert.deepEqual(Object.keys(art).sort(), wanted.sort());
+  for (const name of wanted) for (const file of [name, `${name}-shadow`]) await access(new URL(`${file}.webp`, folder));
 });

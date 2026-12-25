@@ -32,8 +32,11 @@ scenery by itself, since those stand among the players. It changes nothing but h
 only by its ground tile, so `Map.IsWaterTile` and `src/sailing.js` both know the ten tiles;
 standing on water is what being in a boat means, and nothing else records it. Three 船夫, added
 by `NpcStage.cs`, put a player on the water with the script command `SAIL map x y fare`, and
-`Envir/SeaRoutes.txt` joins the sides of maps. The boat is drawn in code. Still empty: sea
-monsters, treasure and fishing.
+`Envir/SeaRoutes.txt` joins the sides of maps. The boat is a Blender
+model (`Tools/BoatArt/boat.py`, then `pack.py`), 32 headings on a sheet, drawn by `src/boats.js`: it
+runs on and comes round slowly on screen only (`glide`), the server's steps are as ever. Wakes and
+reflections are painted into two pictures that the water filter reads. Still empty: sea monsters,
+treasure and fishing.
 
 **挖矿 (mining) works.** Nothing ever came out of the rock: `Configs/Mines.ini` named the
 ores in English (`GoldOre`), which matched no item here, and the browser client had no way
@@ -252,15 +255,27 @@ is in a format the tool does not read.
 
 The 景物 switch in the top bar goes back to the classic art at any time.
 
-- **Trees.** Of the seven big leafy trees, the commonest (about 3,900 copies) is redrawn:
-  `Tools/TreeArt/grow.py` grows and renders three of it in Blender, `pack.py` puts them in
+- **Trees.** The seven big leafy trees (17,800 copies) are redrawn, four or five of each:
+  `Tools/TreeArt/grow.py` grows and renders them in Blender, `pack.py` puts them in
   `Client.Web/wwwroot/trees`, and `trees.js` finds the classic strips on the map and draws
-  a whole tree in their place. They do not move.
-  Warping the picture, by mesh or by noise in a shader, was tried and looks like water. The other six (first frames 1360, 1368, 1386, 1395, 1401
-  and 1412 of `Objects.Lib`) each need a species in `grow.py` and a line in `KINDS`.
+  a whole tree in their place. Dead trees, bushes and the rest are still the classic art.
+  They do not move: warping the picture, by mesh or by noise in a shader, was tried and
+  looks like water. Each kind has a crown and a leaf of its own, and `varied` makes its trees
+  unlike each other; with one leaf shape and only the seed changed, a wood looked all alike. About 400 strips belong to scraps of trees and stay as they were.
+- **Ground.** `ground.js` draws over the classic tiles as `water.js` does over water. Grass, sand
+  and earth (`OPEN`, 1,133 tiles picked by colour and evenness, and all of `Smtiles`) keep their broad
+  colour and get new blades and grains; paving and rock keep the old picture, cleaned and with
+  the grain of stone. The pictures come from `Tools/GroundArt`: the grass is rendered in Blender, the rest
+  are CC0 photographs from polyhaven.com. The result is painted once into a picture larger than
+  the screen and moved about (`paintGround`); filtering every frame cost 17 fps in a large window. The edge of a
+  lawn is drawn anew, and grass is short in small patches and along edges, tall only inside a large meadow. River banks
+  (`isBank`) go through the same filter: from the old pieces it takes only roughly where water and
+  land lie, and draws the water's edge anew. Pieces that also hold a cliff or a bridge are still the old ones.
 - **Water.** `water.js` is one filter over the ground: what is blue there is water. Shore
   pieces have water painted in, so they are drawn with the ground; `shore-art.js` lists
-  them, written by `Tools/WaterArt/shore.py`.
+  them, written by `Tools/WaterArt/shore.py`. Waves and
+  averages are worked out on small pictures (`WaterFilter.apply`): at full size a large window
+  over open sea ran at 31 fps.
 
 ## Optional polish
 
