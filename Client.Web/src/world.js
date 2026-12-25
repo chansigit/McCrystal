@@ -20,7 +20,8 @@ import { poisonTint, poisonDots } from "./poison.js";
 import { findTrees, plantTree, treeStrip } from "./trees.js";
 import { isShore, isWetTile, WaterFilter } from "./water.js";
 import { goesWithOpenGround, isBank, loadGround } from "./ground.js";
-import { Air, GroundWeather, Sky, SnowOnThings, wetTint } from "./weather.js";
+import { warm } from "./warm.js";
+import { Air, GroundWeather, paintPatches, Sky, SnowOnThings, wetTint } from "./weather.js";
 import { waterCells, headingOf } from "./sailing.js";
 import { Boats } from "./boats.js";
 import { effectiveSetting, needsDarkness, darknessColour, lightsFor, LIGHT_STOPS,
@@ -121,7 +122,7 @@ export class World {
     this.painted = new Sprite();
     this.painted.visible = false;
     this.moving = new Container(); // tiles that change by themselves
-    loadGround().then((filters) => { this.groundFilters = filters; })
+    const groundReady = loadGround().then((filters) => { this.groundFilters = filters; })
       .catch((error) => console.warn("The old ground stays:", error));
     this.objects = new Container();
     this.objects.sortableChildren = true;
@@ -134,10 +135,12 @@ export class World {
     this.boats = new Boats();
     this.waterFilter = new WaterFilter(this.boats);
     this.sky = new Sky();
-    this.groundWeather = new GroundWeather();
-    this.snowOnThings = new SnowOnThings();
+    const patches = paintPatches(this.app.renderer);
+    this.groundWeather = new GroundWeather(patches);
+    this.snowOnThings = new SnowOnThings(patches);
     this.air = new Air();
     this.air.visible = false;
+    groundReady.then(() => this.warmUp()).catch((error) => console.warn("Shaders not readied:", error));
     // Tree shadows are faded together, not one by one, or a wood would be black where they meet.
     this.shade = new Container();
     this.shade.filters = [new AlphaFilter({ alpha: 0.5 })];
@@ -202,6 +205,20 @@ export class World {
       this.attackInput.update(e);
     });
     this.app.ticker.add(() => this.draw());
+  }
+  /// <summary>Has the shaders built before the player is in the world, where it would be seen.</summary>
+  warmUp() {
+    const filters = [{ filter: this.waterFilter, parts: this.waterFilter.small.map((part) => part.filter) }];
+    this.waterFilter.move(0, 0, 1, 0);
+    if (this.groundFilters) {
+      const { open, paving } = this.groundFilters;
+      for (const filter of [open, paving]) filter.move(0, 0, 1);
+      open.resources.groundUniforms.uniforms.uBanks = 1; // so that all of it is drawn with
+      filters.unshift({ filter: open, parts: [...open.small, ...open.banks].map(([filter]) => filter) }, { filter: paving, parts: [] });
+    }
+    filters.push({ filter: this.groundWeather, parts: [] });
+    const snowy = this.snowOnThings.twin(new Sprite(Texture.WHITE)), air = new Air();
+    return warm(this.app.renderer, filters, [snowy, air]).then(() => { snowy.destroy(); air.destroy(); });
   }
   hoverCell() { return this.hoverPointer && this.floor ? this.pointerCell(this.hoverPointer) : null; }
   /// <summary>The living monster or player under the pointer, by sprite and then by cell.</summary>

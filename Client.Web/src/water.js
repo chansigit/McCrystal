@@ -3,6 +3,7 @@
 // takes what is blue for water, keeps only its broad colour (how deep it is) and draws a moving
 // surface in its place, so tiles and shore pieces join without a seam.
 import { defaultFilterVert, Filter, GlProgram, RenderTexture } from "pixi.js";
+import { NOISE, noiseSampler } from "./noise.js";
 import { SHORE_ART } from "./shore-art.js";
 
 const shore = new Set(Object.entries(SHORE_ART).flatMap(([library, runs]) =>
@@ -24,17 +25,24 @@ void main() {
   gl_Position = vec4(aPosition * 2.0 - 1.0, 0.0, 1.0);
   vTextureCoord = aPosition * uOutputFrame.zw * uInputSize.zw;
 }`;
-const noise = `
-float hash(vec2 p) {
-  p = mod(p, 1024.0);
-  vec3 q = fract(vec3(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+/// <summary>Shrinks a picture. Filters that look far about them look at this: spots that lie wide apart in a
+/// large picture are slow to read, whatever is done with them.</summary>
+export const shrink = `#version 300 es
+in vec2 vTextureCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+uniform highp vec4 uInputSize;
+uniform highp vec4 uInputClamp;
+uniform highp vec4 uOutputFrame;
+void main() {
+  // The size of one spot of the small picture, measured in the large one.
+  vec2 spot = vec2(dFdx(vTextureCoord.x), dFdy(vTextureCoord.y));
+  vec4 sum = vec4(0.0);
+  for (int i = 0; i < 16; i++) {
+    vec2 at = (vec2(i % 4, i / 4) - 1.5) * 0.25;
+    sum += texture(uTexture, clamp(vTextureCoord + at * spot, uInputClamp.xy, uInputClamp.zw));
+  }
+  finalColor = sum / 16.0;
 }`;
 
 // The shape of the water is by far the most work, and it is smooth: it is worked out on a picture half
@@ -46,7 +54,8 @@ uniform highp vec4 uInputSize;
 uniform highp vec4 uOutputFrame;
 uniform highp vec3 uWorld;
 uniform highp float uTime;
-${noise}
+uniform sampler2D uBed;
+${NOISE}
 // Swell, waves and ripples, each drifting its own way.
 float surface(vec2 p) {
   vec2 bend = vec2(noise(p * 0.011 + uTime * 0.05), noise(p * 0.011 + 40.0 - uTime * 0.04)) * 26.0;
@@ -64,6 +73,7 @@ float net(vec2 p) {
   return pow(1.0 - min(1.0, min(a, b) * 3.4), 2.2);
 }
 void main() {
+  if (texture(uBed, vTextureCoord * uInputSize.xy / uOutputFrame.zw).a < 0.001) { finalColor = vec4(0.5); return; } // dry land
   vec2 p = (vTextureCoord * uInputSize.xy + uOutputFrame.xy - uWorld.xy) / uWorld.z * vec2(1.0, 1.35);
   float h = surface(p);
   vec2 slope = vec2(surface(p + vec2(5.0, 0.0)) - h, surface(p + vec2(0.0, 5.0)) - h) * 5.0;
@@ -79,20 +89,21 @@ const lookout = `#version 300 es
 in vec2 vTextureCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
+uniform sampler2D uFew;      // the picture, shrunk
 uniform highp vec4 uInputSize;
 uniform highp vec4 uInputClamp;
+uniform highp vec4 uOutputFrame;
 uniform highp vec3 uWorld;
 ${wetness}
-vec3 around(float a, float r, vec2 px) {
-  return texture(uTexture, clamp(vTextureCoord + vec2(cos(a), sin(a) * 0.75) * r * px, uInputClamp.xy, uInputClamp.zw)).rgb;
+vec3 around(float a, float r) {
+  return texture(uFew, (vTextureCoord * uInputSize.xy + vec2(cos(a), sin(a) * 0.75) * r * uWorld.z) / uOutputFrame.zw).rgb;
 }`;
 const bed = `${lookout}
 void main() {
-  vec2 px = uWorld.z * uInputSize.zw;                       // one world pixel, in the picture
-  vec3 here = texture(uTexture, vTextureCoord).rgb;
+  vec3 here = around(0.0, 0.0);
   vec4 sum = vec4(here, 1.0) * wet(here);
   for (int i = 0; i < 16; i++) {
-    vec3 c = around(float(i) * 0.7854 + 0.25, i < 8 ? 26.0 : 10.0, px);
+    vec3 c = around(float(i) * 0.7854 + 0.25, i < 8 ? 26.0 : 10.0);
     sum += vec4(c, 1.0) * wet(c);
   }
   finalColor = vec4(sum.rgb / max(sum.a, 0.001), sum.a / 17.0);
@@ -109,7 +120,7 @@ void main() {
     sum += texture(uTexture, clamp(vTextureCoord + at * px, uInputClamp.xy, uInputClamp.zw)).rgb;
   }
   float dry = 0.0;
-  for (int i = 0; i < 8; i++) dry = max(dry, smoothstep(0.02, -0.08, blue(around(float(i) * 0.7854 + 0.3, 26.0, px))));
+  for (int i = 0; i < 8; i++) dry = max(dry, smoothstep(0.02, -0.08, blue(around(float(i) * 0.7854 + 0.3, 26.0))));
   finalColor = vec4(sum / 16.0, dry);
 }`;
 
@@ -129,7 +140,7 @@ uniform sampler2D uWaves;    // height, slope and light, from the small picture
 uniform sampler2D uWake;     // foam, swell and shade that boats leave
 uniform sampler2D uMirror;   // the boats upside down
 
-${noise}
+${NOISE}
 ${wetness}
 void main() {
   vec4 here = texture(uTexture, vTextureCoord);
@@ -214,6 +225,9 @@ void main() {
   finalColor = vec4(color * here.a, here.a);
 }`;
 
+/// <summary>Textures by name, as a filter's resources want them.</summary>
+export const samplers = (pictures) => Object.fromEntries(Object.entries(pictures)
+  .flatMap(([key, { source }]) => [[key, source], [`${key}Sampler`, source.style]]));
 const uniforms = () => ({
   uWorld: { value: new Float32Array(3), type: "vec3<f32>" },
   uTime: { value: 0, type: "f32" },
@@ -222,19 +236,18 @@ const uniforms = () => ({
 
 export class WaterFilter extends Filter {
   constructor({ wakePicture, mirrorPicture }) {
-    const [uWaves, uBed, uSoft] = [0, 1, 2].map(() => RenderTexture.create({ width: 16, height: 16, scaleMode: "linear" }));
+    const [uWaves, uFew, uBed, uSoft] = [0, 1, 2, 3].map(() => RenderTexture.create({ width: 16, height: 16, scaleMode: "linear" }));
     super({
       glProgram: GlProgram.from({ vertex: defaultFilterVert, fragment, name: "water" }),
-      resources: { waterUniforms: uniforms(),
-        ...Object.fromEntries(Object.entries({ uWaves, uBed, uSoft, uWake: wakePicture, uMirror: mirrorPicture })
-          .flatMap(([key, { source }]) => [[key, source], [`${key}Sampler`, source.style]])) },
+      resources: { waterUniforms: uniforms(), ...noiseSampler(),
+        ...samplers({ uWaves, uBed, uSoft, uWake: wakePicture, uMirror: mirrorPicture }) },
       resolution: "inherit",
     });
     // Each small picture, and how much smaller than the finest of them it is.
-    this.small = [["waves", waves, uWaves, 1], ["bed", bed, uBed, 2], ["soft", soft, uSoft, 1]]
-      .map(([name, source, target, times]) => ({ target, times, filter: new Filter({
+    this.small = [["few", shrink, uFew, 2], ["bed", bed, uBed, 2, { uFew }], ["waves", waves, uWaves, 1, { uBed }], ["soft", soft, uSoft, 1, { uFew }]]
+      .map(([name, source, target, times, pictures = {}]) => ({ target, times, filter: new Filter({
         glProgram: GlProgram.from({ vertex: wholeTarget, fragment: source, name }),
-        resources: { waterUniforms: uniforms() },
+        resources: { waterUniforms: uniforms(), ...(source === waves ? noiseSampler() : {}), ...samplers(pictures) },
         resolution: "inherit",
       }) }));
   }
