@@ -35,7 +35,7 @@ namespace Server.MirObjects
             string[] words = key[Call.Length..].TrimEnd(']').Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (words.Length > 0 && words[0] == "OFF") { if (Busy) TakeOff(); return true; }
             if (player.CurrentMap.NPCs.FirstOrDefault(n => n.ObjectID == id) is not { } npc || npc.Info.FileName != Keeper) return true;
-            if (!Functions.InRange(npc.CurrentLocation, player.CurrentLocation, Reach)) { Say("走近一点，药炉在老人身边。"); return true; }
+            if (!Functions.InRange(npc.CurrentLocation, player.CurrentLocation, Reach)) { Say("走近一点，药炉在白景琦身边。"); return true; }
             if (words.Length == 0) { Tell(); return true; }
             if (Busy || player.Cook.Busy) return true;
             Start(npc, words);

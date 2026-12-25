@@ -189,7 +189,7 @@ public static class Extras
             "[TYPES]", "16", "13", "")));
         npcs.Add(new NPCInfo
         {
-            Index = npcs.Count + 1, FileName = script, Name = "采药老人", MapIndex = maps.Single(m => m.FileName == "2").Index,
+            Index = npcs.Count + 1, FileName = script, Name = "白景琦", MapIndex = maps.Single(m => m.FileName == "2").Index,
             Location = new System.Drawing.Point(504, 476), Image = 3, ShowOnBigMap = true, Rate = 100,
         });
     }
