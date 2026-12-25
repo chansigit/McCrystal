@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { access } from "node:fs/promises";
-import { isBank, isOpenGround } from "./ground.js";
+import { goesWithOpenGround, isRoughGround, isBank, isOpenGround } from "./ground.js";
 import { isShore, isWetTile } from "./water.js";
 
 const TILES = "Map/WemadeMir2/Tiles";
@@ -27,4 +27,10 @@ test("river banks are flat pieces of shore; walls, cliffs and jetties are not", 
 
 test("the pictures the shaders ask for are there", async () => {
   for (const name of ["grass", "sand", "earth", "stone"]) await access(new URL(`../wwwroot/ground/${name}.webp`, import.meta.url));
+});
+
+test("cracked earth is rough ground, and goes with the open ground", () => {
+  const tiles = "Map/WemadeMir2/Tiles";
+  assert.ok(isRoughGround(tiles, 2050) && goesWithOpenGround(tiles, 2050) && !isOpenGround(tiles, 2050));
+  assert.ok(!isRoughGround(tiles, 0) && !isRoughGround("Map/WemadeMir2/Objects", 2050));
 });

@@ -17,9 +17,9 @@ import { spellObject, spellObjectFrame, spellObjectEffects, SPELL_OBJECT_SOUNDS 
 import { objectEffects } from "./object-effect.js";
 import { monsterOverlays } from "./monster-overlay.js";
 import { poisonTint, poisonDots } from "./poison.js";
-import { findTrees, plantTree, treeStrip } from "./trees.js";
+import { findTrees, plantTree, putBehind, treeStrip } from "./trees.js";
 import { isShore, isWetTile, WaterFilter } from "./water.js";
-import { goesWithOpenGround, isBank, loadGround } from "./ground.js";
+import { goesWithOpenGround, isBank, isRoughGround, loadGround } from "./ground.js";
 import { warm } from "./warm.js";
 import { Air, GroundWeather, paintPatches, Sky, SnowOnThings, wetTint } from "./weather.js";
 import { waterCells, headingOf } from "./sailing.js";
@@ -112,7 +112,8 @@ export class World {
     this.bankTiles = new Container();
     this.banks = new Container(); // river banks lie over the tiles
     this.banks.sortableChildren = true;
-    this.openGround.addChild(this.openTiles, this.bankTiles, this.banks);
+    this.roughTiles = new Container();
+    this.openGround.addChild(this.openTiles, this.roughTiles, this.bankTiles, this.banks);
     this.laid = new Container();
     this.floor.addChild(this.paving, this.openGround, this.laid);
     this.paving.filterArea = this.openGround.filterArea = new Rectangle(); // what is on screen, in the world's pixels
@@ -140,10 +141,11 @@ export class World {
     this.snowOnThings = new SnowOnThings(patches);
     this.air = new Air();
     this.air.visible = false;
-    groundReady.then(() => this.warmUp()).catch((error) => console.warn("Shaders not readied:", error));
+    this.warmed = groundReady.then(() => this.warmUp()).catch((error) => console.warn("Shaders not readied:", error));
     // Tree shadows are faded together, not one by one, or a wood would be black where they meet.
     this.shade = new Container();
-    this.shade.filters = [new AlphaFilter({ alpha: 0.5 })];
+    this.shadeFilter = new AlphaFilter({ alpha: 0.5 });
+    this.shade.filters = [this.shadeFilter];
     // Darkness is a multiply pass over the finished scene, so it renders into a texture
     // of its own first: the lights inside it are additive against the dark ground, not
     // against the screen.
@@ -213,10 +215,10 @@ export class World {
     if (this.groundFilters) {
       const { open, paving } = this.groundFilters;
       for (const filter of [open, paving]) filter.move(0, 0, 1);
-      open.resources.groundUniforms.uniforms.uBanks = 1; // so that all of it is drawn with
-      filters.unshift({ filter: open, parts: [...open.small, ...open.banks].map(([filter]) => filter) }, { filter: paving, parts: [] });
+      Object.assign(open.resources.groundUniforms.uniforms, { uBanks: 1, uRoughs: 1 }); // so that all of it is drawn with
+      filters.unshift({ filter: open, parts: open.parts }, { filter: paving, parts: [] });
     }
-    filters.push({ filter: this.groundWeather, parts: [] });
+    filters.push({ filter: this.groundWeather, parts: [] }, { filter: this.shadeFilter, parts: [] });
     const snowy = this.snowOnThings.twin(new Sprite(Texture.WHITE)), air = new Air();
     return warm(this.app.renderer, filters, [snowy, air]).then(() => { snowy.destroy(); air.destroy(); });
   }
@@ -249,18 +251,26 @@ export class World {
     this.map = null;
     this.grid = this.landGrid = this.seaGrid = this.water = null;
     this.entities.clear();
-    this.clearNodes();
+    // What was on screen stays there, still, until the new map can be drawn whole.
+    this.clearEffects();
     const token = Symbol();
     this.mapToken = token;
-    const response = await fetch(
-      `/assets/map?name=${encodeURIComponent(name)}`,
-    );
-    if (this.mapToken !== token) return false;
-    if (!response.ok) throw new Error("地图资源未找到");
-    const data = await response.json();
-    if (this.mapToken !== token) return false;
+    let data = this.mapsHeld.get(name);
+    if (!data) {
+      const response = await fetch(
+        `/assets/map?name=${encodeURIComponent(name)}`,
+      );
+      if (this.mapToken !== token) return false;
+      if (!response.ok) throw new Error("地图资源未找到");
+      data = await response.json();
+      if (this.mapToken !== token) return false;
+    }
+    // This one and the one before it: the way back through a door is the likeliest.
+    this.mapsHeld.delete(name);
+    this.mapsHeld.set(name, data);
+    while (this.mapsHeld.size > 2) this.mapsHeld.delete(this.mapsHeld.keys().next().value);
     const libraries = new Set();
-    for (const cell of data.cells) for (const layer of [1, 2])
+    for (const cell of data.cells) for (const layer of [0, 1, 2])
       if (cell[layer * 2 + 1] >= 0 && data.libraries[cell[layer * 2]]) libraries.add(data.libraries[cell[layer * 2]]);
     if (data.cells.some((cell) => cell[11] > 0 && cell[13] > 0) && data.libraries[190])
       libraries.add(data.libraries[190]);
@@ -305,11 +315,16 @@ export class World {
         width: width * tree.size, height: height * tree.size });
       tree.crown = place(art.tree);
       tree.shadow = place(art.shadow);
+      putBehind(tree, found.strips, this.scenery.query(tree.crown));
       const left = Math.min(tree.crown.x, tree.shadow.x), top = Math.min(tree.crown.y, tree.shadow.y);
       this.scenery.add({ key: `tree:${found.kind.name}:${found.x},${found.y}`, tree, z: tree.y, bounds: { x: left, y: top,
         width: Math.max(tree.crown.x + tree.crown.width, tree.shadow.x + tree.shadow.width) - left,
         height: Math.max(tree.crown.y + tree.crown.height, tree.shadow.y + tree.shadow.height) - top } });
     }
+    // Drawing with a shader that is still being built would stop everything until it is.
+    await Promise.all([this.loadView(data), Promise.race([this.warmed, new Promise((done) => setTimeout(done, 6000))])]);
+    if (this.mapToken !== token) return false;
+    this.destroyNodes();
     this.map = data;
     this.grid = new PF.Grid(data.width, data.height);
     for (let y = 0; y < data.height; y++)
@@ -410,11 +425,51 @@ export class World {
     }
     return [];
   }
-  clearNodes() {
+  mapsHeld = new Map(); // by name
+  /// <summary>Gets the pictures for the first sight of a map, so that it does not come up black, in patches.</summary>
+  async loadView(data) {
+    if (!this.user?.Location || !this.app) return;
+    const { X, Y } = this.user.Location, { width, height } = this.app.screen, scale = worldScale(width, height);
+    const across = Math.ceil(width / scale / 96) + 2, down = Math.ceil(height / scale / 64) + 2;
+    const wanted = new Set(), trees = new Set();
+    const want = (library, index) => {
+      if (this.manifests.get(library)?.frames[index]) { this.texture(library, index); wanted.add(`${library}:${index}`); }
+    };
+    for (let y = Math.max(0, Y - down); y < Math.min(data.height, Y + down); y++)
+      for (let x = Math.max(0, X - across); x < Math.min(data.width, X + across); x++) {
+        const cell = data.cells[y * data.width + x];
+        if (x % 2 === 0 && y % 2 === 0) want(data.libraries[cell[0]], cell[1]);
+        for (const layer of [1, 2])
+          if (groundFrame(this.manifests.get(data.libraries[cell[layer * 2]])?.frames[cell[layer * 2 + 1]]))
+            want(data.libraries[cell[layer * 2]], cell[layer * 2 + 1]);
+      }
+    for (const object of this.scenery.query({ x: (X - across) * 48, y: (Y - down) * 32, width: across * 96, height: down * 64 }))
+      if (object.tree) for (const name of [object.tree.art, `${object.tree.art}-shadow`]) trees.add(this.treeTextures.get(name));
+      else if (!object.classic || this.classicScenery) want(object.library, object.index);
+    // A server that is slow to answer must not keep the player from a place where things may be hitting them.
+    const until = performance.now() + 2500;
+    const rest = () => new Promise((done) => setTimeout(done, 5));
+    while (performance.now() < until && [...wanted].some((key) => !this.textures.get(key) && !this.failedTextures.has(key)))
+      await rest();
+    // All of them handed to the graphics card in the first frame would hold it up for a second.
+    let turn = performance.now();
+    for (const texture of [...trees, ...[...wanted].map((key) => this.textures.get(key))]) {
+      if (!texture?.source || texture.destroyed) continue;
+      this.app.renderer.texture.initSource(texture.source);
+      if (performance.now() - turn < 8) continue;
+      await rest();
+      if (performance.now() > until) return;
+      turn = performance.now();
+    }
+  }
+  clearEffects() {
     this.damageEvents = [];
     this.spellEffects = [];
     this.spellObjects.clear();
     this.missiles = [];
+  }
+  clearNodes() { this.clearEffects(); this.destroyNodes(); }
+  destroyNodes() {
     for (const n of this.nodes.values()) n.destroy();
     for (const n of this.labels.values()) n.destroy();
     this.nodes.clear();
@@ -650,7 +705,8 @@ export class World {
       const left = -(x + margin) / scale, top = -(y + margin) / scale;
       Object.assign(this.paving.filterArea, { x: left, y: top, width: wide / scale, height: high / scale });
       for (const filter of Object.values(this.groundFilters)) filter.move(x + margin, y + margin, scale);
-      this.groundFilters.open.mark(this.app.renderer, this.banked && this.banks, x + margin, y + margin, scale, wide, high);
+      this.groundFilters.open.mark(this.app.renderer, this.banked && this.banks,
+        this.roughTiles.children.length > 0 && this.roughTiles, x + margin, y + margin, scale, wide, high);
       this.floor.position.set(x + margin, y + margin);
       this.app.renderer.render({ container: this.floorScene, target: this.groundPicture, clearColor: [0, 0, 0, 0] });
       this.floor.position.set(x, y);
@@ -918,7 +974,8 @@ export class World {
             px,
             py,
             0,
-            goesWithOpenGround(this.map.libraries[c[0]], c[1]) ? this.openTiles : this.paving,
+            isRoughGround(this.map.libraries[c[0]], c[1]) ? this.roughTiles
+              : goesWithOpenGround(this.map.libraries[c[0]], c[1]) ? this.openTiles : this.paving,
           );
         }
         const tileIndex = tileAnimationFrame(c, now);

@@ -29,8 +29,15 @@ const open = new Set(OPEN.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, 
 export const isOpenGround = (library, index) => library === "Map/WemadeMir2/Smtiles" ||
   (library === "Map/WemadeMir2/Tiles" && open.has(index));
 
-/// <summary>Whether a tile belongs with the open ground: that and the water beside it.</summary>
-export const goesWithOpenGround = (library, index) => isOpenGround(library, index) || isWetTile(library, index);
+// Sand and earth with something in it worth keeping: cracks, rubble, bones. They end at the edge of a tile.
+const ROUGH = [[586, 586], [2050, 2073], [3775, 3778], [4680, 4698], [5225, 5249]];
+/// <summary>Whether a ground tile is rough: its picture stays, but runs out into the open ground around it.</summary>
+export const isRoughGround = (library, index) => library === "Map/WemadeMir2/Tiles" &&
+  ROUGH.some(([a, b]) => index >= a && index <= b);
+
+/// <summary>Whether a tile belongs with the open ground: that, rough ground, and the water beside it.</summary>
+export const goesWithOpenGround = (library, index) => isOpenGround(library, index) || isRoughGround(library, index) ||
+  isWetTile(library, index);
 
 // The river banks: strips of sand, gravel and water that lie flat, among the pictures of things that stand.
 const BANK = [[62, 73], [709, 715], [727, 728], [732, 760], [771, 771], [776, 777], [781, 1026], [3001, 3067],
@@ -122,6 +129,17 @@ void main() {
   finalColor = vec4(sum.rgb / max(sum.a, 0.0001), wide.x / max(wide.y, 0.001));
 }`;
 
+const inside = `${wide}
+uniform sampler2D uRough;
+void main() {
+  float sum = 0.0;
+  for (int i = 0; i < 20; i++) {
+    float a = float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 20.0) * 30.0;
+    sum += texture(uRough, clamp((vTextureCoord * uInputSize.xy + vec2(cos(a), sin(a) * 0.8) * r * uWorld.z) / uOutputFrame.zw, 0.0, 1.0)).a;
+  }
+  finalColor = vec4(sum / 20.0);
+}`;
+
 const openGround = `${head}
 uniform sampler2D uLawn;
 uniform sampler2D uBare;
@@ -129,6 +147,9 @@ uniform float uBanks;        // 1 where the map has river banks
 uniform sampler2D uDry;
 uniform sampler2D uWet;
 uniform sampler2D uBank;     // where the banks' own pictures lie
+uniform float uRoughs;       // 1 where the map has rough ground
+uniform sampler2D uRough;    // where that lies
+uniform sampler2D uInside;   // and how much of it there is within 30 world pixels
 uniform sampler2D uFar;      // the broad colour, from the small picture
 uniform sampler2D uGrass;
 uniform sampler2D uSand;
@@ -211,6 +232,12 @@ void main() {
   keep *= 1.0 - smoothstep(0.02, 0.15, lawn.a) * smoothstep(0.99, 0.85, lawn.a);   // nor the old edge of a lawn
   // Water is left as it is, for the water filter: only the dry side of a beach is ground.
   keep = max(keep, smoothstep(-0.20, -0.06, blue));
+  if (uRoughs > 0.5) {
+    // Rough ground keeps its picture, from a little inside its edge on; the edge itself wanders.
+    float inside = texture(uInside, clamp(at + sway * 0.7 * uInputSize.xy / uOutputFrame.zw, 0.0, 1.0)).a;
+    inside += tuft * 0.5 * smoothstep(0.0, 0.3, inside) * smoothstep(1.0, 0.7, inside);
+    keep = max(keep * step(texture(uRough, at).a, 0.5), smoothstep(0.45, 0.95, inside) * smoothstep(0.4, 0.6, texture(uRough, at).a));
+  }
   color = mix(color, here.rgb / here.a, keep);
   if (shore > 0.0) {
     color *= mix(vec3(1.0), vec3(0.76, 0.74, 0.72), smoothstep(0.26, 0.40, shore));      // wet sand
@@ -258,7 +285,8 @@ class GroundFilter extends Filter {
     super({
       glProgram: GlProgram.from({ vertex, fragment, name }),
       resources: {
-        groundUniforms: { uWorld: { value: new Float32Array(3), type: "vec3<f32>" }, uBanks: { value: 0, type: "f32" } },
+        groundUniforms: { uWorld: { value: new Float32Array(3), type: "vec3<f32>" }, uBanks: { value: 0, type: "f32" },
+          uRoughs: { value: 0, type: "f32" } },
         ...(fragment.includes("uNoise") ? noiseSampler() : {}),
         ...samplers(pictures),
       },
@@ -274,32 +302,41 @@ class GroundFilter extends Filter {
 
 class OpenGroundFilter extends GroundFilter {
   constructor(pictures) {
-    const [uFew, uFar, uLawn, uBare, uDry, uWet, uBank] = [0, 1, 2, 3, 4, 5, 6].map(() => RenderTexture.create({ width: 16, height: 16, scaleMode: "linear" }));
-    super("open-ground", openGround, { ...pictures, uFar, uLawn, uBare, uDry, uWet, uBank });
+    const [uFew, uFar, uLawn, uBare, uDry, uWet, uBank, uRough, uInside] = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(() => RenderTexture.create({ width: 16, height: 16, scaleMode: "linear" }));
+    super("open-ground", openGround, { ...pictures, uFar, uLawn, uBare, uDry, uWet, uBank, uRough, uInside });
     this.bankPicture = uBank;
+    this.roughPicture = uRough;
     const small = (name, fragment) => new GroundFilter(name, fragment, fragment === shrink ? {} : { uFew }, wholeTarget);
     // Each small picture, and how many of the world's pixels one spot of it covers: the wider the blur, the more.
     this.small = [[small("few", shrink), uFew, 1], [small("broad-ground", broad), uFar, 2], [small("lawn", lawn), uLawn, 4], [small("bare", bare), uBare, 6]];
     this.banks = [[small("dry-side", shoreSide("(0.01 + smoothstep(-0.05, -0.17, c.b - c.r))")), uDry, 2], [small("wet-side", shoreSide("wet")), uWet, 2]];
+    this.rough = [[new GroundFilter("inside", inside, { uRough }, wholeTarget), uInside, 3]];
   }
+  /// <summary>Every small picture's filter.</summary>
+  get parts() { return [...this.small, ...this.banks, ...this.rough].map(([filter]) => filter); }
   move(x, y, scale) {
     super.move(x, y, scale);
     this.scale = scale;
-    for (const [filter] of [...this.small, ...this.banks]) filter.move(x, y, scale);
+    for (const filter of this.parts) filter.move(x, y, scale);
   }
-  /// <summary>Notes where the river banks lie, or that there are none. Painted before the ground is.</summary>
-  mark(renderer, banks, x, y, scale, width, height) {
-    this.resources.groundUniforms.uniforms.uBanks = banks ? 1 : 0;
-    if (!banks) return;
-    const target = this.bankPicture, wide = Math.ceil(width / FAR), high = Math.ceil(height / FAR);
+  /// <summary>Notes where the river banks and the rough ground lie, or that there are none. Painted before the ground is.</summary>
+  mark(renderer, banks, rough, ...place) {
+    const { uniforms } = this.resources.groundUniforms;
+    uniforms.uBanks = banks ? 1 : 0;
+    uniforms.uRoughs = rough ? 1 : 0;
+    if (banks) this.outline(renderer, banks, this.bankPicture, ...place);
+    if (rough) this.outline(renderer, rough, this.roughPicture, ...place);
+  }
+  outline(renderer, banks, target, x, y, scale, width, height) {
+    const wide = Math.ceil(width / FAR), high = Math.ceil(height / FAR);
     if (target.width !== wide || target.height !== high) target.resize(wide, high);
     const across = wide / width, down = high / height;
     renderer.render({ container: banks, target, clearColor: [0, 0, 0, 0],
       transform: new Matrix(scale * across, 0, 0, scale * down, x * across, y * down) });
   }
   apply(manager, input, output, clear) {
-    const banked = this.resources.groundUniforms.uniforms.uBanks > 0;
-    for (const [filter, target, spot] of banked ? [...this.small, ...this.banks] : this.small) {
+    const { uBanks, uRoughs } = this.resources.groundUniforms.uniforms;
+    for (const [filter, target, spot] of [...this.small, ...(uBanks ? this.banks : []), ...(uRoughs ? this.rough : [])]) {
       const by = Math.max(2, spot * this.scale * input.source.resolution);
       const width = Math.ceil(input.source.pixelWidth / by), height = Math.ceil(input.source.pixelHeight / by);
       if (target.width !== width || target.height !== height) target.resize(width, height);
