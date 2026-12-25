@@ -19,6 +19,7 @@ import { monsterOverlays } from "./monster-overlay.js";
 import { poisonTint, poisonDots } from "./poison.js";
 import { findTrees, plantTree, putBehind, treeStrip } from "./trees.js";
 import { isShore, isWetTile, WaterFilter } from "./water.js";
+import { footing, withoutFoot } from "./footing.js";
 import { goesWithOpenGround, isBank, isRoughGround, loadGround } from "./ground.js";
 import { warm } from "./warm.js";
 import { Air, GroundWeather, paintPatches, Sky, SnowOnThings, wetTint } from "./weather.js";
@@ -300,6 +301,8 @@ export class World {
         }
         const object = { key: `${layer}:${x},${y}`, library, index, x, y, cell, layer, animation,
           z: y * 32 + 31, bounds, shore: layer === 2 && isShore(library, index), bank: isBank(library, index), door: layer === 2 ? this.doors.at(x, y) : null };
+        if (layer === 2 && !object.door && !object.shore && !object.bank && !animation.count && !animation.blend)
+          object.foot = footing(data, library, index, x, y, frame.height);
         this.scenery.add(object);
         this.banked ||= object.shore && object.bank;
         if (layer === 2 && treeStrip(library, index)) strips.push(object);
@@ -431,7 +434,7 @@ export class World {
     if (!this.user?.Location || !this.app) return;
     const { X, Y } = this.user.Location, { width, height } = this.app.screen, scale = worldScale(width, height);
     const across = Math.ceil(width / scale / 96) + 2, down = Math.ceil(height / scale / 64) + 2;
-    const wanted = new Set(), trees = new Set();
+    const wanted = new Set(), trees = new Set(), feet = [];
     const want = (library, index) => {
       if (this.manifests.get(library)?.frames[index]) { this.texture(library, index); wanted.add(`${library}:${index}`); }
     };
@@ -441,11 +444,19 @@ export class World {
         if (x % 2 === 0 && y % 2 === 0) want(data.libraries[cell[0]], cell[1]);
         for (const layer of [1, 2])
           if (groundFrame(this.manifests.get(data.libraries[cell[layer * 2]])?.frames[cell[layer * 2 + 1]]))
-            want(data.libraries[cell[layer * 2]], cell[layer * 2 + 1]);
+{
+            const library = data.libraries[cell[layer * 2]], index = cell[layer * 2 + 1];
+            want(library, index);
+            const foot = layer === 2 && !this.classicScenery && this.floorFoot(data, x, y);
+            if (foot) feet.push({ library, index, foot });
+          }
       }
     for (const object of this.scenery.query({ x: (X - across) * 48, y: (Y - down) * 32, width: across * 96, height: down * 64 }))
       if (object.tree) for (const name of [object.tree.art, `${object.tree.art}-shadow`]) trees.add(this.treeTextures.get(name));
-      else if (!object.classic || this.classicScenery) want(object.library, object.index);
+      else if (!object.classic || this.classicScenery) {
+        want(object.library, object.index);
+        if (object.foot && !this.classicScenery) feet.push(object);
+      }
     // A server that is slow to answer must not keep the player from a place where things may be hitting them.
     const until = performance.now() + 2500;
     const rest = () => new Promise((done) => setTimeout(done, 5));
@@ -453,7 +464,10 @@ export class World {
       await rest();
     // All of them handed to the graphics card in the first frame would hold it up for a second.
     let turn = performance.now();
-    for (const texture of [...trees, ...[...wanted].map((key) => this.textures.get(key))]) {
+    const pictures = [...[...trees].map((tree) => () => tree), ...[...wanted].map((key) => () => this.textures.get(key)),
+      ...feet.map(({ library, index, foot }) => () => this.footless(library, index, foot))];
+    for (const picture of pictures) {
+      const texture = picture();
       if (!texture?.source || texture.destroyed) continue;
       this.app.renderer.texture.initSource(texture.source);
       if (performance.now() - turn < 8) continue;
@@ -663,6 +677,29 @@ export class World {
     if (texture) texture.lastUsed = this.tick;
     return texture;
   }
+  /// <summary>The old ground in a floor piece of the front layer, found once for each cell.</summary>
+  floorFoot(map, x, y) {
+    if (this.floorFeet?.map !== map) this.floorFeet = { map, found: new Map() };
+    const at = y * map.width + x, { found } = this.floorFeet;
+    if (!found.has(at)) {
+      const cell = map.cells[at], library = map.libraries[cell[4]];
+      found.set(at, isBank(library, cell[5]) || isShore(library, cell[5]) || this.doors.at(x, y) ? null
+        : footing(map, library, cell[5], x, y, this.manifests.get(library)?.frames[cell[5]]?.height));
+    }
+    return found.get(at);
+  }
+  /// <summary>A strip's picture without the old ground at its foot.</summary>
+  footless(library, index, foot) {
+    const key = `${library}:${index}:${foot}`;
+    let texture = this.textures.get(key);
+    if (!texture) {
+      const whole = this.texture(library, index);
+      if (!whole) return whole;
+      this.textures.set(key, texture = withoutFoot(whole, foot, assetScale(whole, this.manifests.get(library)?.frames[index])));
+    }
+    texture.lastUsed = this.tick;
+    return texture;
+  }
   pump() {
     while (this.active < 12 && this.queue.length) {
       const item = this.queue.shift();
@@ -715,11 +752,11 @@ export class World {
     }
     this.painted.position.set(x - this.paintedAt.x - margin, y - this.paintedAt.y - margin);
   }
-  sprite(key, library, index, x, y, z, layer, offset = false, up = false) {
+  sprite(key, library, index, x, y, z, layer, offset = false, up = false, foot = null) {
     const manifest = this.manifest(library);
     let frame = manifest?.frames[index];
     if (!frame) return;
-    const texture = this.texture(library, index, key.startsWith("entity:"));
+    const texture = foot ? this.footless(library, index, foot) : this.texture(library, index, key.startsWith("entity:"));
     let sprite = this.nodes.get(key);
     if (!texture && !sprite) return;
     if (!sprite) {
@@ -1003,6 +1040,7 @@ export class World {
             !ground ? this.objects : isBank(lib, index) ? this.bankTiles : goesWithOpenGround(lib, index) ? this.openTiles : this.laid,
             false,
             !ground,
+            layer === 2 && this.dressed ? this.floorFoot(this.map, x, y) : null,
           );
         }
       }
@@ -1024,7 +1062,8 @@ export class World {
       const shore = (object.shore || object.bank) && !this.classicScenery;
       wet ||= shore;
       const layer = bank ? this.banks : shore ? this.shore : this.objects;
-      this.sprite(object.key, object.library, index, position.x, position.y, object.z, layer);
+      this.sprite(object.key, object.library, index, position.x, position.y, object.z, layer, false, false,
+        this.dressed ? object.foot : null);
       const sprite = this.nodes.get(object.key);
       if (sprite && sprite.parent !== layer) { // the player changed the scenery's style
         layer.addChild(sprite);
