@@ -761,18 +761,25 @@ static void GuardsAndPets()
     }
     MonsterObject guard = Make(6), pet = Make(0), owner = Make(0);
     Check(pet.IsAttackTarget(guard));
-    pet.Master = owner;
-    bool before = Server.Settings.GuardsStrikePets;
+    pet.Master = owner; owner.Pets.Add(pet);
+    var before = (Server.Settings.GuardsStrikePets, Server.Settings.GuardsFightBack);
     try
     {
         Server.Settings.GuardsStrikePets = false;
         Check(!pet.IsAttackTarget(guard));
         Server.Settings.GuardsStrikePets = true;
         Check(pet.IsAttackTarget(guard));
+        Server.Settings.GuardsFightBack = false;
+        guard.Target = pet;
+        Check(!guard.IsAttackTarget(pet) && guard.Blocking);
+        Server.Settings.GuardsFightBack = true;
+        Check(guard.IsAttackTarget(pet)); // struck, it strikes back
+        guard.Target = null;
+        Check(!guard.IsAttackTarget(pet) && !guard.IsAttackTarget(Make(0))); // nobody starts on a guard by themselves
         guard.Master = owner; // a guard that is a pet itself leaves others' alone
         Check(!pet.IsAttackTarget(guard));
     }
-    finally { Server.Settings.GuardsStrikePets = before; }
+    finally { (Server.Settings.GuardsStrikePets, Server.Settings.GuardsFightBack) = before; }
 }
 
 static void RousedBeast()

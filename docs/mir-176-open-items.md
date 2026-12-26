@@ -379,7 +379,7 @@ The 景物 switch in the top bar goes back to the classic art at any time.
 - **Skills while sprinting or leaping.** A cast comes between two strides of 疾跑, which then goes on; a skill key held down takes
   turns with the strides. In the middle of 轻功 every spell can be cast but those that move the caster (`CastsInAir`), and a cast
   does not bring the landing forward.
-- **Pets** grow by the sums of 1.76 (`MonsterObject.PetGrowth`) and carry their level in their name. 神兽 strikes every 1.5 s less 0.1 s for each level of the spell, as there. `GuardsStrikePets` has 大刀卫士 go for every pet in reach, as there. 狼 is skinned for its meat.
+- **Pets** grow by the sums of 1.76 (`MonsterObject.PetGrowth`) and carry their level in their name. 神兽 strikes every 1.5 s less 0.1 s for each level of the spell, as there. `GuardsStrikePets` has 大刀卫士 go for every pet in reach, as there, and `GuardsFightBack` lets players and pets strike them: they strike back for 30 s, have 9999 HP and can die. 狼 is skinned for its meat.
 - **One fault costs one player**, not the server (`Envir.Fault`): the connection is dropped, a monster that keeps failing is
   removed, the log says why. The gateway slows a client that floods (`Pace`), and the server never bans loopback, which is
   everybody. A simulation still stops at the first error.

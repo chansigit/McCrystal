@@ -364,7 +364,7 @@ export const plus = (amount) => `+${whole(amount)}`;
 export const percent = (amount) => `${whole(amount)}%`;
 export const plain = (amount) => `${whole(amount)}`;
 
-// The character window in native Mir, field for field.
+// The character window in native Mir, field for field: its first page of stats, and its second.
 export const STAT_ROWS = [
   ["防御", (s) => pair(s.MinAC, s.MaxAC)],
   ["魔御", (s) => pair(s.MinMAC, s.MaxMAC)],
@@ -373,6 +373,8 @@ export const STAT_ROWS = [
   ["道术", (s) => pair(s.MinSC, s.MaxSC)],
   ["生命", (s, user) => over(user.HP, s.HP)],
   ["魔力", (s, user) => over(user.MP, s.MP)],
+];
+export const MORE_ROWS = [
   ["暴击率", (s) => percent(s.CriticalRate)],
   ["暴击伤害", (s) => plain(s.CriticalDamage)],
   ["攻击速度", (s) => plain(s.AttackSpeed)],
@@ -418,6 +420,7 @@ export class CharacterStats {
   constructor(getUser, getInfos) {
     this.getUser = getUser; this.getInfos = getInfos;
     this.baseStats = null; this.buffs = new Map();
+    this.second = false; // which of its two pages is open
   }
   // The growth table belongs to the class, so a different character starts from nothing again.
   reset() {
@@ -463,8 +466,8 @@ export class CharacterStats {
     if (!user) { $("stat-rows").replaceChildren(); $("stat-notes").textContent = ""; return; }
     const { stats, weights, notes } = refreshStats(user, this.getInfos(), this.baseStats, [...this.buffs.values()]);
     const rows = document.createDocumentFragment();
-    for (const [label, format] of STAT_ROWS) rows.append(statRow(label, format(stats, user)));
-    for (const [label, key, capacity] of WEIGHT_ROWS)
+    for (const [label, format] of this.second ? MORE_ROWS : STAT_ROWS) rows.append(statRow(label, format(stats, user)));
+    if (this.second) for (const [label, key, capacity] of WEIGHT_ROWS)
       rows.append(statRow(label, over(weights[key], stats[capacity])));
     $("stat-rows").replaceChildren(rows);
     $("stat-notes").textContent = statNotes(notes).join("；");

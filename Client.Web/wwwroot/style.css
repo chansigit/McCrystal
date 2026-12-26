@@ -691,12 +691,14 @@ img[src^="icons/"] { image-rendering: auto !important; }
 .equipment-entry:nth-child(1){left:123px;top:7px}.equipment-entry:nth-child(2){left:163px;top:7px}.equipment-entry:nth-child(3){left:203px;top:7px}.equipment-entry:nth-child(4){left:203px;top:134px}.equipment-entry:nth-child(5){left:203px;top:98px}.equipment-entry:nth-child(6){left:8px;top:170px}.equipment-entry:nth-child(7){left:203px;top:170px}.equipment-entry:nth-child(8){left:8px;top:206px}.equipment-entry:nth-child(9){left:203px;top:206px}.equipment-entry:nth-child(10){left:8px;top:242px}.equipment-entry:nth-child(11){left:48px;top:242px}.equipment-entry:nth-child(12){left:88px;top:242px}.equipment-entry:nth-child(13){left:128px;top:242px}.equipment-entry:nth-child(14){left:203px;top:62px}
 /* The native CharacterDialog is one window with an equipment page and a stats page
    (Client/MirScenes/Dialogs/CharacterDialog.cs), so the two share this frame and its title bar. */
-#equipment [role="tablist"] { display:flex; gap:4px; margin-right:4px; }
-#equipment [role="tab"] {
-  padding:2px 10px; font:11px/16px serif; color:#c7b183;
-  background:#2a1a14; border:1px solid #7d5a34; border-radius:2px;
+.window-tabs { position:absolute; left:9px; top:71px; display:flex; gap:2px; } /* over the four painted on the frame */
+.window-tabs button {
+  width:60px; height:19px; min-height:0; padding:0; font:12px/17px serif; color:#c7b183;
+  background:#1f1512; border:1px solid #6d5130; border-bottom:0; border-radius:4px 4px 0 0; cursor:pointer;
 }
-#equipment [role="tab"][aria-selected="true"] { color:#f4e2ac; background:#4f2f20; border-color:#c69c59; }
+.window-tabs button:hover { color:#f4e2ac; }
+.window-tabs :is([aria-selected="true"], .open) { color:#f4e2ac; background:#4f2f20; border-color:#c69c59; }
+#equipment .second #meal { display:none; }
 #character-stats { position:absolute; inset:90px 8px 8px; display:flex; flex-direction:column; gap:4px; }
 /* The author display above would otherwise beat the user agent's [hidden] rule. */
 #character-stats[hidden] { display:none; }

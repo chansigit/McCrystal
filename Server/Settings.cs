@@ -170,6 +170,8 @@ namespace Server
         public static bool Sailing;
         /// <summary>Whether town guards strike everybody's pets, as in 1.76, or only those of murderers.</summary>
         public static bool GuardsStrikePets;
+        /// <summary>Whether town guards can be struck, and strike back, as in 1.76, or are out of everybody's reach.</summary>
+        public static bool GuardsFightBack;
         // Rain, snow and fog that come and go over the maps in Envir/Weather.txt.
         public static bool Weather;
 
@@ -517,6 +519,7 @@ namespace Server
             AutoPickupGold = Reader.ReadBoolean("Game", "AutoPickupGold", AutoPickupGold);
             Sailing = Reader.ReadBoolean("Game", "Sailing", Sailing);
             GuardsStrikePets = Reader.ReadBoolean("Game", "GuardsStrikePets", GuardsStrikePets);
+            GuardsFightBack = Reader.ReadBoolean("Game", "GuardsFightBack", GuardsFightBack);
             Weather = Reader.ReadBoolean("Game", "Weather", Weather);
             FixedLight = Enum.TryParse(Reader.ReadString("Game", "FixedLight", FixedLight.ToString()), true, out LightSetting light) && Enum.IsDefined(light) ? light : LightSetting.Normal;
             ItemTimeOut = Reader.ReadInt32("Game", "ItemTimeOut", ItemTimeOut);
@@ -827,6 +830,7 @@ namespace Server
             Reader.Write("Game", "AutoPickupGold", AutoPickupGold);
             Reader.Write("Game", "Sailing", Sailing);
             Reader.Write("Game", "GuardsStrikePets", GuardsStrikePets);
+            Reader.Write("Game", "GuardsFightBack", GuardsFightBack);
             Reader.Write("Game", "Weather", Weather);
             Reader.Write("Game", "FixedLight", FixedLight.ToString());
             Reader.Write("Game", "ItemTimeOut", ItemTimeOut);

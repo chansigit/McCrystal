@@ -361,7 +361,8 @@
       </div>
     </aside>
     <aside id="equipment" hidden>
-      <header><h2>角色</h2><div role="tablist" aria-label="角色窗口"><button id="tab-equipment" type="button" role="tab" aria-selected="true" aria-controls="equipment-grid">装备</button><button id="tab-stats" type="button" role="tab" aria-selected="false" aria-controls="character-stats">状态</button></div><button id="close-equipment" class="icon" title="关闭" aria-label="关闭角色窗口"><i data-lucide="x"></i></button></header>
+      <header><h2>角色</h2><button id="close-equipment" class="icon" title="关闭" aria-label="关闭角色窗口"><i data-lucide="x"></i></button></header>
+      <div role="tablist" class="window-tabs" aria-label="角色窗口"><button id="tab-equipment" type="button" role="tab" aria-selected="true" aria-controls="equipment-grid">装备</button><button id="tab-stats" type="button" role="tab" aria-selected="false" aria-controls="character-stats">属性一</button><button id="tab-more" type="button" role="tab" aria-selected="false" aria-controls="character-stats">属性二</button><button id="tab-skills" type="button">技能</button></div>
       <div id="equipment-grid"></div>
       <section id="character-stats" role="tabpanel" aria-labelledby="tab-stats" hidden>
         <div id="meal"><strong></strong><span><i></i></span><small data-food></small><small data-effects></small></div>
@@ -371,6 +372,7 @@
     </aside>
     <aside id="skills-panel" hidden>
       <header><h2>技能</h2><button id="close-skills" class="icon" title="关闭技能" aria-label="关闭技能"><i data-lucide="x"></i></button></header>
+      <div class="window-tabs" aria-label="角色窗口"><button type="button" data-tab="equipment">装备</button><button type="button" data-tab="stats">属性一</button><button type="button" data-tab="more">属性二</button><button type="button" class="open" aria-current="page">技能</button></div>
       <div id="skill-list"></div>
     </aside>
     <aside id="item-details" hidden>
