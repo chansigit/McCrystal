@@ -123,8 +123,7 @@ public static class GameSession
             async Task ReadBrowser()
             {
                 byte[] buffer = new byte[8192];
-                var window = DateTime.UtcNow;
-                int messages = 0;
+                var pace = new Pace();
                 while (!stop.IsCancellationRequested)
                 {
                     int length = 0;
@@ -137,8 +136,9 @@ public static class GameSession
                         if (received.MessageType != WebSocketMessageType.Text) throw new InvalidDataException("Text required");
                         length += received.Count;
                     } while (!received.EndOfMessage);
-                    if (DateTime.UtcNow - window > TimeSpan.FromSeconds(1)) { window = DateTime.UtcNow; messages = 0; }
-                    if (++messages > 40) throw new InvalidDataException("Too many commands");
+                    // Who sends too much waits, and what comes after waits in the browser.
+                    var wait = pace.Take(Environment.TickCount64);
+                    if (wait > 0) await Task.Delay(wait, stop.Token);
                     var command = ParseCommand(buffer.AsSpan(0, length));
                     // The native server assumes requested maps exist; only forward advertised IDs.
                     if (command is C.RequestMapInfo request && !knownMaps.ContainsKey(request.MapIndex)) continue;
@@ -171,6 +171,26 @@ public static class GameSession
                 try { await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Connection ended", close.Token); }
                 catch (Exception e) when (e is WebSocketException or OperationCanceledException) { }
             }
+        }
+    }
+
+    /// <summary>
+    /// How fast a browser may send: a handful at once, then so many a second. In any 5 seconds that is less than the
+    /// MaxPacket of Setup.ini, past which the game server lets the connection go.
+    /// </summary>
+    public sealed class Pace
+    {
+        public const int Burst = 30, PerSecond = 20;
+        private double left = Burst;
+        private long? last;
+
+        /// <summary>Counts one command in, and says how many ms it has to wait.</summary>
+        public int Take(long now)
+        {
+            left = Math.Min(Burst, left + (now - (last ?? now)) * PerSecond / 1000.0);
+            last = now;
+            left--;
+            return left >= 0 ? 0 : (int)Math.Ceiling(-left * 1000 / PerSecond);
         }
     }
 

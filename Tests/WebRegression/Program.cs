@@ -634,5 +634,16 @@ using (var refineWindow = JsonDocument.Parse(JsonSerializer.Serialize(
 
 
 
+// The pace of a browser that sends as fast as it can: what gets through in any 5 seconds has to stay under MaxPacket.
+{
+    var pace = new GameSession.Pace();
+    var sent = new List<long>();
+    for (long now = 0; now < 30000;) { now += pace.Take(now); sent.Add(now); }
+    int most = sent.Max(from => sent.Count(at => at >= from && at < from + 5000));
+    int limit = int.Parse(File.ReadLines("Packs/mir-176/Configs/Setup.ini").Single(line => line.StartsWith("MaxPacket="))[10..]);
+    Check(most > 100 && most < limit * 0.8, "A browser that floods is slowed down to less than the server allows");
+    pace = new GameSession.Pace();
+    Check(Enumerable.Range(0, 300).All(i => pace.Take(i * 100) == 0), "Ten commands a second never wait");
+}
 Console.WriteLine($"{count}/{count} passed");
 

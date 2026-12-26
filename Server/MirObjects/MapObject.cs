@@ -152,6 +152,8 @@ namespace Server.MirObjects
 
         public MapObject LastHitter, EXPOwner, Owner;
         public long ExpireTime, OwnerTime, OperateTime;
+        /// <summary>How often processing it has failed (Envir.Fault).</summary>
+        internal int Faults;
         public int OperateDelay = 100;
 
         public Stats Stats;
@@ -229,8 +231,10 @@ namespace Server.MirObjects
             for (int i = 0; i < ActionList.Count; i++)
             {
                 if (Envir.Time < ActionList[i].Time) continue;
-                Process(ActionList[i]);
+                // Off the list first: one that fails would come round again for ever.
+                DelayedAction action = ActionList[i];
                 ActionList.RemoveAt(i);
+                Process(action);
             }
         }
 

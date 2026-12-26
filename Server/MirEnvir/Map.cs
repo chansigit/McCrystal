@@ -800,8 +800,10 @@ namespace Server.MirEnvir
             for (int i = 0; i < ActionList.Count; i++)
             {
                 if (Envir.Time < ActionList[i].Time) continue;
-                Process(ActionList[i]);
+                // Off the list first: one that fails would come round again for ever.
+                DelayedAction action = ActionList[i];
                 ActionList.RemoveAt(i);
+                Process(action);
             }
         }
 

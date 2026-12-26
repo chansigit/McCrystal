@@ -85,6 +85,8 @@ export function castAim(spell, user, hovered, cell, locked) {
   if (mode === "ground") return cell ? { target: null, point: cell } : null;
   return HELPFUL.has(spell) ? at(user) : null;
 }
+/// <summary>野蛮冲撞 and 瞬息移动 need the ground under the caster (HumanObject.CastsInAir).</summary>
+const MOVES_CASTER = new Set([5, 37]);
 export class Skills {
   // `superman` says whether @SUPERMAN is on, where the server casts every 300 ms with no cooldown.
   constructor(getUser, send, world, stopMovement, lockAction, superman = () => false) {
@@ -137,6 +139,11 @@ export class Skills {
     return null;
   }
   unlock() { this.world.lockedID = null; }
+  /// <summary>Whether process() has something to do this moment; a runner goes on until then. In the air not what moves the caster.</summary>
+  due(inAir = false) {
+    if (this.pending) return true;
+    return !!this.queued && performance.now() >= this.globalReadyAt && !(inAir && MOVES_CASTER.has(this.queued.spell));
+  }
   process() {
     if (this.pending) return true;
     if (!this.queued) return false;

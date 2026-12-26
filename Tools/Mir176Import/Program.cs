@@ -166,8 +166,10 @@ public static class Program
         // and nothing reaches back into ThirdParty at run time.
         var mapTarget = ContentPack.Current.MapPath;
         Directory.CreateDirectory(mapTarget);
-        // All but the valley, whose ground is our own: Tools/MapArt/valley.py makes it from the original.
-        foreach (var file in maps.MapFiles.Where(f => Path.GetFileName(f) != "2.map" || !File.Exists(Path.Combine(mapTarget, "2.map"))))
+        // All but the maps with ground of our own, which Tools/MapArt/ground.py laid over the original.
+        var ours = Path.Combine(Path.GetDirectoryName(mapTarget.TrimEnd('/', '\\')), "MapArt");
+        foreach (var file in maps.MapFiles.Where(f => !File.Exists(Path.Combine(ours, Path.GetFileNameWithoutExtension(f) + ".ground"))
+                     || !File.Exists(Path.Combine(mapTarget, Path.GetFileName(f)))))
             File.Copy(file, Path.Combine(mapTarget, Path.GetFileName(file)), true);
         Console.WriteLine($"写入 {ContentPack.Current.DatabasePath}：" +
             $"{magics.Magics.Count} 个技能，{items.Items.Count} 件物品，{maps.Maps.Count} 张地图" +

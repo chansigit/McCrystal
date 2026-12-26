@@ -47,6 +47,9 @@ var tests = new (string Name, Action Run)[]
     ("Teleport lands on the farthest free cell before a wall", TeleportLanding),
     ("Superman takes no poison", SupermanPoison),
     ("A pond is not the sea", SeaReaches),
+    ("The wind is the same as in the browser", SameWind),
+    ("Players behind the gateway are not banned for one another", GatewayIsNotBanned),
+    ("The lottery pays as in 1.76, and less than a ticket costs", LotteryPays),
     ("A boat goes under a bridge but not over a corner of the bank", UnderBridges),
     ("Pets are brought along when left behind", PetsKeepUp),
     ("The divine beast fights with the strength of its second body", RousedBeast),
@@ -750,7 +753,7 @@ static void PetsKeepUp()
 static void RousedBeast()
 {
     MonsterInfo Beast(string name, int hp, int min, int max) =>
-        new() { Name = name, AI = 18, Stats = new Stats { [Stat.HP] = hp, [Stat.MinDC] = min, [Stat.MaxDC] = max } };
+        new() { Name = name, AI = 18, AttackSpeed = 0, Stats = new Stats { [Stat.HP] = hp, [Stat.MinDC] = min, [Stat.MaxDC] = max } };
     MonsterInfo calm = Beast("test beast", 100, 6, 20), roused = Beast("test beast1", 300, 20, 30);
     var list = Server.MirEnvir.Envir.Main.MonsterInfoList;
     list.Add(roused);
@@ -760,13 +763,52 @@ static void RousedBeast()
         beast.PetLevel = 7;
         beast.RefreshAll();
         beast.HP = 120; // half of 100 + 7 * 20
-        Check(beast.Stats[Stat.MinDC] == 13 && beast.Stats[Stat.MaxDC] == 27);
+        Check(beast.AttackSpeed == 1500);
+        beast.MaxPetLevel = 7; // called by a spell of the third level
+        beast.RefreshAll();
+        Check(beast.AttackSpeed == 1200);
+        Check(beast.Stats[Stat.MinDC] == 13 && beast.Stats[Stat.MaxDC] == 34);
         beast.Change(true);
-        Check(beast.Stats[Stat.MinDC] == 27 && beast.Stats[Stat.MaxDC] == 37 && beast.Stats[Stat.HP] == 440 && beast.HP == 220);
+        Check(beast.Stats[Stat.MinDC] == 27 && beast.Stats[Stat.MaxDC] == 44 && beast.Stats[Stat.HP] == 615 && beast.HP == 308);
         beast.Change(false);
-        Check(beast.Stats[Stat.MaxDC] == 27 && beast.HP == 120);
+        Check(beast.Stats[Stat.MaxDC] == 34 && beast.HP == 120);
+        // 神兽 and 神兽1 of the seventh level, and an ordinary pet with a great deal of HP, by the sums of 1.76.
+        Check(MonsterObject.PetGrowth(100, 7, true) == (700, 21) && MonsterObject.PetGrowth(300, 7, true) == (2100, 21));
+        Check(MonsterObject.PetGrowth(300, 0, true) == (0, 0) && MonsterObject.PetGrowth(3000, 7, false) == (420, 14));
     }
     finally { list.Remove(roused); }
+}
+
+static void LotteryPays()
+{
+    var drawn = new int[7];
+    for (int i = 0; i < Lottery.Tickets; i++) drawn[Lottery.Prize(i)]++;
+    Check(drawn.SequenceEqual(new[] { 22815, 6, 10, 20, 150, 2000, 4999 }));
+    double worth = Lottery.Prizes.Sum(p => (double)p.Gold * p.Tickets) / Lottery.Tickets;
+    Check(worth is > 533 and < 534);
+}
+
+static void SameWind()
+{
+    // The same figures as in helm.test.js.
+    void At(long time, params (MirDirection Dir, double Speed)[] speeds)
+    {
+        foreach (var (dir, speed) in speeds)
+        {
+            Check(Math.Abs(Server.MirEnvir.SeaWind.Speed(dir, time) - speed) < 1e-9);
+            long least = Server.MirEnvir.SeaWind.Stride(600, dir, time);
+            Check(least >= 600 && least <= Math.Max(600, 600 / speed));
+        }
+    }
+    At(1700000000000, (MirDirection.Up, 0.7502136164876356), (MirDirection.DownRight, 0.9989485358060065), (MirDirection.Left, 0.7744050845460471));
+    At(1766700000000, (MirDirection.Up, 0.7748851051143375), (MirDirection.DownRight, 0.9859768729146215), (MirDirection.Left, 0.6806654479754911));
+}
+
+static void GatewayIsNotBanned()
+{
+    var envir = Server.MirEnvir.Envir.Main;
+    foreach (string ip in new[] { "127.0.0.1", "192.0.2.7" }) envir.UpdateIPBlock(ip, TimeSpan.FromHours(24));
+    Check(!Server.MirEnvir.Envir.IPBlocks.ContainsKey("127.0.0.1") && Server.MirEnvir.Envir.IPBlocks.TryRemove("192.0.2.7", out _));
 }
 
 static void UnderBridges()

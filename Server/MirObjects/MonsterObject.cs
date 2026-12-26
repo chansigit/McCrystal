@@ -515,7 +515,7 @@ namespace Server.MirObjects
         {
             get
             {
-                return Master == null ? Info.GameName : string.Format("{0}({1})", Info.GameName, Master.Name);
+                return Master == null ? Info.GameName : string.Format("{0}{1}({2})", Info.GameName, PetLevel > 0 && !Settings.SimulationEnabled ? $" {PetLevel}级" : "", Master.Name);
             }
             set { throw new NotSupportedException(); }
         }
@@ -817,17 +817,28 @@ namespace Server.MirObjects
             return (uint)Math.Round(scaled);
         }
 
+        /// <summary>
+        /// What its levels add to a pet's HP and to the most its blows do, as in 1.76 (ApplySlaveLevelAbilitys of its
+        /// server): a summoned one grows with the square of its level, a charmed one evenly.
+        /// </summary>
+        internal static (int HP, int MaxDC) PetGrowth(int hp, int level, bool summoned) => summoned
+            ? ((int)Math.Round(hp * (0.3 + level * 0.1)) * level, (int)Math.Round(3 * (0.3 + level * 0.1) * level))
+            : (Math.Max(level * 20, Math.Min(level * 60, (int)Math.Round(hp * 0.15) * level)), level * 2);
+
         public virtual void RefreshAll()
         {
             RefreshBase();
 
-            Stats[Stat.HP] += PetLevel * 20;
+            var (hp, dc) = PetGrowth(Stats[Stat.HP], PetLevel, Info.Name == Settings.SkeletonName || Info.Name == Settings.ShinsuName || Info.Name == Settings.AngelName);
+            // Recorded simulations rely on what the levels were worth before.
+            if (Settings.SimulationEnabled) (hp, dc) = (PetLevel * 20, PetLevel);
+            Stats[Stat.HP] += hp;
             Stats[Stat.MinAC] += PetLevel * 2;
             Stats[Stat.MaxAC] += PetLevel * 2;
             Stats[Stat.MinMAC] += PetLevel * 2;
             Stats[Stat.MaxMAC] += PetLevel * 2;
             Stats[Stat.MinDC] += PetLevel;
-            Stats[Stat.MaxDC] += PetLevel;
+            Stats[Stat.MaxDC] += dc;
 
             if (Info.Name == Settings.SkeletonName || Info.Name == Settings.ShinsuName || Info.Name == Settings.AngelName)
             {
@@ -839,6 +850,13 @@ namespace Server.MirObjects
             if (AttackSpeed < 400) AttackSpeed = 400;
 
             RefreshBuffs();
+        }
+
+        /// <summary>Back to its own pace once a poison no longer slows it.</summary>
+        protected virtual void ResetPace()
+        {
+            MoveSpeed = Info.MoveSpeed;
+            AttackSpeed = Info.AttackSpeed;
         }
 
         protected virtual void RefreshBuffs()
@@ -1508,8 +1526,7 @@ namespace Server.MirObjects
                 {
                     if (poison.PType == PoisonType.Slow)
                     {
-                        MoveSpeed = Info.MoveSpeed;
-                        AttackSpeed = Info.AttackSpeed;
+                        ResetPace();
                         AttackTime = Envir.Time + AttackSpeed;
                     }
                     PoisonList.RemoveAt(i);
@@ -1525,8 +1542,7 @@ namespace Server.MirObjects
                     {
                         if (poison.PType == PoisonType.Slow)
                         {
-                            MoveSpeed = Info.MoveSpeed;
-                            AttackSpeed = Info.AttackSpeed;
+                            ResetPace();
                             AttackTime = Envir.Time + AttackSpeed;
                         }
                         PoisonList.RemoveAt(i);
@@ -1590,8 +1606,7 @@ namespace Server.MirObjects
 
                         if (poison.Time >= poison.Duration)
                         {
-                            MoveSpeed = Info.MoveSpeed;
-                            AttackSpeed = Info.AttackSpeed;
+                            ResetPace();
                             //Reset the Attack time
                             AttackTime = Envir.Time + AttackSpeed;
                         }
@@ -3588,8 +3603,16 @@ namespace Server.MirObjects
             PetExperience = (uint)(PetExperience - ((PetLevel + 1) * 20000));
             PetLevel++;
             RefreshAll();
+            ShowLevel();
+            Master?.ReceiveChat($"{Info.GameName} 升到 {PetLevel} 级了", ChatType.Hint);
             OperateTime = 0;
             BroadcastHealthChange();
+        }
+        /// <summary>Shows a pet's new level to who sees it: in its name and the colour of it.</summary>
+        internal void ShowLevel()
+        {
+            RefreshNameColour();
+            Broadcast(new S.ObjectName { ObjectID = ObjectID, Name = Name });
         }
         public override void Despawn()
         {

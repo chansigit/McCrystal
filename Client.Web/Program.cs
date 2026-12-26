@@ -114,7 +114,7 @@ app.MapGet("/assets/map", (string name, GameAssets assets) =>
 app.MapGet("/assets/mapart", (string name, GameAssets assets) =>
     assets.MapArt(name) is { } path ? Results.File(path, "image/webp") : Results.NotFound());
 app.MapGet("/assets/railway", () => File.Exists(railway) ? Results.File(railway, "text/plain; charset=utf-8") : Results.NotFound());
-foreach (var (name, file) in new[] { ("herbal", "Herbal.txt"), ("herbs", "Herbs.txt"), ("searoutes", "SeaRoutes.txt") })
+foreach (var (name, file) in new[] { ("herbal", "Herbal.txt"), ("herbs", "Herbs.txt"), ("searoutes", "SeaRoutes.txt"), ("ramparts", "Ramparts.txt") })
     app.MapGet($"/assets/{name}", () => envir != null && File.Exists(Path.Combine(envir, file))
         ? Results.File(Path.Combine(envir, file), "text/plain; charset=utf-8") : Results.NotFound());
 app.Map("/game", async context =>

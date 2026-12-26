@@ -155,11 +155,16 @@ namespace Server.MirObjects
                 return Envir.Time >= RegenTime;
             }
         }
+        /// <summary>When a leap comes down.</summary>
+        private long landing;
+        /// <summary>Whether this spell can be cast now for being in the middle of a leap. Those that move the caster wait for the ground.</summary>
+        public bool CastsInAir(Spell spell) => Envir.Time < landing &&
+            spell is not (Spell.ShoulderDash or Spell.Teleport or Spell.Blink or Spell.FlashDash or Spell.SlashingBurst or Spell.BackStep);
         protected virtual bool CanCast
         {
             get
             {
-                return !Dead && Envir.Time >= ActionTime && Envir.Time >= SpellTime && !CurrentPoison.HasFlag(PoisonType.Stun) && !CurrentPoison.HasFlag(PoisonType.Dazed) &&
+                return !Dead && (Envir.Time >= ActionTime || Envir.Time < landing) && Envir.Time >= SpellTime && !CurrentPoison.HasFlag(PoisonType.Stun) && !CurrentPoison.HasFlag(PoisonType.Dazed) &&
                     !CurrentPoison.HasFlag(PoisonType.Paralysis) && !CurrentPoison.HasFlag(PoisonType.Frozen) && Mount.CanAttack;
             }
         }
@@ -2579,10 +2584,10 @@ namespace Server.MirObjects
             }
             Moved();
             Direction = dir;
-            Point landing = Functions.PointMove(CurrentLocation, dir, cells);
+            Point end = Functions.PointMove(CurrentLocation, dir, cells);
             // Those who see the start see the flight, and those who only see the end see someone arrive.
-            Enqueue(new S.UserDash { Direction = dir, Location = landing });
-            Broadcast(new S.ObjectDash { ObjectID = ObjectID, Direction = dir, Location = landing });
+            Enqueue(new S.UserDash { Direction = dir, Location = end });
+            Broadcast(new S.ObjectDash { ObjectID = ObjectID, Direction = dir, Location = end });
 
             CurrentMap.GetCell(CurrentLocation).Remove(this);
             for (int gone = 0; gone < cells;)
@@ -2600,7 +2605,7 @@ namespace Server.MirObjects
             InSafeZone = szi != null;
 
             CellTime = Envir.Time + airtime;
-            ActionTime = Envir.Time + airtime;
+            ActionTime = landing = Envir.Time + airtime;
             GetPlayerLocation();
             SteppedOn(CurrentLocation);
         }
@@ -2710,7 +2715,8 @@ namespace Server.MirObjects
                 InSafeZone = false;            
 
             CellTime = Envir.Time + 500;
-            ActionTime = Envir.Time + GetDelayTime(sprint > 0 ? Footwork.StrideTime : MoveDelay);
+            ActionTime = Envir.Time + (afloat ? SeaWind.Stride(GetDelayTime(MoveDelay), dir, Envir.WallTime)
+                : GetDelayTime(sprint > 0 ? Footwork.StrideTime : MoveDelay));
 
             if (!RidingMount && !afloat && sprint == 0)
                 _runCounter++;
@@ -3526,7 +3532,7 @@ namespace Server.MirObjects
         public virtual MapObject DefaultMagicTarget => this;
         public void Magic(Spell spell, MirDirection dir, uint targetID, Point location, bool spellTargetLock = false)
         {
-            if (!CanCast)
+            if (!CanCast || (Envir.Time < landing && !CastsInAir(spell)))
             {
                 Enqueue(new S.UserLocation { Direction = Direction, Location = CurrentLocation });
                 return;
@@ -3555,7 +3561,8 @@ namespace Server.MirObjects
 
             if (spell != Spell.ShoulderDash)
             {
-                ActionTime = Envir.Time + (GMNeverDie ? quickCast : MoveDelay);
+                // A cast in the air brings nobody down sooner.
+                ActionTime = Math.Max(landing, Envir.Time + (GMNeverDie ? quickCast : MoveDelay));
             }
 
             LogTime = Envir.Time + Globals.LogDelay;
@@ -4177,7 +4184,7 @@ namespace Server.MirObjects
                 RaisePet(pet);
                 pet.RefreshAll();
                 pet.SetHP(pet.Stats[Stat.HP]);
-                pet.RefreshNameColour();
+                pet.ShowLevel();
             }
         }
 

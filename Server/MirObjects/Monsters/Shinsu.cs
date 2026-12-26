@@ -28,6 +28,17 @@ namespace Server.MirObjects.Monsters
             roused = Envir.GetMonsterInfo(info.Name + "1");
         }
 
+        /// <summary>
+        /// 1.76's table gives it no time between blows; its server reckons one from the level of the spell that called it.
+        /// </summary>
+        public override void RefreshAll()
+        {
+            base.RefreshAll();
+            if (Info.AttackSpeed == 0) AttackSpeed = (ushort)(1500 - 100 * Math.Clamp((MaxPetLevel - 1) / 2, 0, 3));
+        }
+
+        protected override void ResetPace() => RefreshAll();
+
         /// <summary>Takes the other body and what it is capable of, as hurt as before.</summary>
         internal void Change(bool mode)
         {

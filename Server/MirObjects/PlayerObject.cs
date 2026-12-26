@@ -507,6 +507,45 @@ namespace Server.MirObjects
 
             CleanUp();
         }
+        /// <summary>What is left to do when StopGame broke off half way: out of the world and out of everybody's lists, one step at a time.</summary>
+        public void Abandon()
+        {
+            void Step(Action step)
+            {
+                try { step(); }
+                catch (Exception ex) { Envir.Report(ex, $"logging {Name} out"); }
+            }
+
+            if (Info == null) return; // it got as far as CleanUp, which is the last of it
+
+            foreach (MonsterObject pet in Pets.ToArray())
+                Step(() =>
+                {
+                    pet.Master = null;
+                    if (pet.Node != null) Envir.Remove(pet);
+                });
+            Pets.Clear();
+
+            Step(() => DespawnHero());
+            Step(() => MyGuild?.PlayerLogged(this, false));
+            Step(() => Envir.Players.Remove(this));
+            Step(() => CurrentMap?.RemoveObject(this));
+            Step(() => { if (Node != null) Despawn(); });
+            Step(LeaveGroup);
+            Step(TradeCancel);
+            Step(CancelItemRental);
+            Step(RefineCancel);
+            Step(LogoutRelationship);
+            Step(LogoutMentor);
+            Step(() => Info.LastLogoutDate = Envir.Now);
+            Step(() =>
+            {
+                if (IsGM) return;
+                Envir.OnlineRankingCount[0]--;
+                Envir.OnlineRankingCount[(int)Class + 1]--;
+            });
+            Step(CleanUp);
+        }
         private string LogOutReason(byte reason)
         {
             switch (reason)
@@ -558,6 +597,7 @@ namespace Server.MirObjects
                 GroupInvitation = null;
 
             base.Process();
+            PassWaiting();
             cook?.Process();
             if (Info.Pets.Count > 0) RestorePets(); // left behind for want of land
             herbalist?.Process();
@@ -1111,7 +1151,7 @@ namespace Server.MirObjects
             // Data brought over from 1.76 never marks an exit for the big map; there they all show.
             bool marked = Envir.MapInfoList.Any(m => m.Movements.Any(x => x.ShowOnBigMap));
 
-            foreach (MovementInfo mInfo in mapInfo.Movements.Where(x => x.ShowOnBigMap || !marked))
+            foreach (MovementInfo mInfo in mapInfo.Movements.Where(x => x.ShowOnBigMap || !marked && !(x.MapIndex == mapInfo.Index && Functions.InRange(x.Source, x.Destination, 20)))) // a door to the next room is no way out
             {
                 Map destMap = Envir.GetMap(mInfo.MapIndex);
                 if (destMap is null)
@@ -4623,7 +4663,7 @@ namespace Server.MirObjects
         {
             if (Envir.SeaRoutes.Under(CurrentMap, CurrentLocation, dir, ahead) is not { } way) return false;
             Carry(way, dir);
-            ActionTime = Envir.Time + GetDelayTime(MoveDelay) * way.Count / ahead; // no faster than on open water
+            ActionTime = Envir.Time + SeaWind.Stride(GetDelayTime(MoveDelay), dir, Envir.WallTime) * way.Count / ahead; // no faster than on open water
             Sailed();
             return true;
         }
@@ -4675,9 +4715,22 @@ namespace Server.MirObjects
             }
             ReceiveChat("上船了。点哪里，船就朝哪个方向一直开；空格抛锚；点岸上就靠岸。", ChatType.System);
         }
+        /// <summary>Where this player walked to while it was too soon after a door to go through another.</summary>
+        private Point? waitingAt;
+        /// <summary>Lets through whoever stepped into a door too soon and still stands in it.</summary>
+        private void PassWaiting()
+        {
+            if (waitingAt is not { } at || Envir.Time < MovementTime) return;
+            waitingAt = null;
+            if (at == CurrentLocation && !Dead) CheckMovement(at);
+        }
         public override bool CheckMovement(Point location)
         {
-            if (Envir.Time < MovementTime) return false;
+            if (Envir.Time < MovementTime)
+            {
+                waitingAt = location;
+                return false;
+            }
 
             //Script triggered coords
             for (int s = 0; s < CurrentMap.Info.ActiveCoords.Count; s++)
@@ -4781,6 +4834,7 @@ namespace Server.MirObjects
             CurrentMap.AddObject(this);
 
             MovementTime = Envir.Time + MovementDelay;
+            waitingAt = null; // the door they came out of is no door they walked to
 
             Enqueue(new S.MapChanged
             {
@@ -6253,7 +6307,20 @@ namespace Server.MirObjects
                             }
                             break;
                         case 12://LotteryTicket                                                                                    
-                            if (Envir.Random.Next(item.Info.Effect * 32) == 1) // 1st prize : 1,000,000
+                            // With no odds of its own a ticket has those of 1.76. Below it could never win.
+                            if (item.Info.Effect == 0)
+                            {
+                                int prize = Lottery.Prize(Envir.Random.Next(Lottery.Tickets));
+                                if (prize == 0) ReceiveChat("这张彩票没有中奖。", ChatType.Hint);
+                                else
+                                {
+                                    uint won = Lottery.Prizes[prize - 1].Gold;
+                                    ReceiveChat($"恭喜！彩票中了 {prize} 等奖，奖金 {won:N0} 金币。", ChatType.Hint);
+                                    GainGold(won);
+                                    if (prize <= 3) MessageQueue.Enqueue($"{Name} won prize {prize} of the lottery: {won} gold");
+                                }
+                            }
+                            else if (Envir.Random.Next(item.Info.Effect * 32) == 1) // 1st prize : 1,000,000
                             {
                                 ReceiveChat(GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.FirstPrizeGoldReward), ChatType.Hint);
                                 GainGold(1000000);

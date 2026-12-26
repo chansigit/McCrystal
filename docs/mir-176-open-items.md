@@ -84,8 +84,7 @@ in five by bridges, whose cells people walk on; the `桥` lines of the same file
 (`SeaRoutes.Under`, `helm.js` `under`: in one move, and only where the water does not simply go round). The south end
 of the river and the sea in the south-west of map 0 lead nowhere yet. Steering is after 《海之乐章》 (`src/helm.js`): a
 click sets a course that the boat keeps to, Space anchors, a click on land goes ashore. The wind is reckoned from the
-clock, so all see the same; only the web client slows a boat for it, the server just forbids going faster than on a
-dead run. A pet has nowhere to stand at sea: who logs in afloat gets theirs back ashore (`RestorePets`). The boat is a Blender
+clock, so all see the same, and the server holds every boat to it (`SeaWind.Stride`). A pet has nowhere to stand at sea: who logs in afloat gets theirs back ashore (`RestorePets`). The boat is a Blender
 model (`Tools/BoatArt/boat.py`, then `pack.py`), 32 headings on a sheet, drawn by `src/boats.js`: it
 runs on and comes round slowly on screen only (`glide`), the server's steps are as ever. Wakes and
 reflections are painted into two pictures that the water filter reads. Still empty: sea monsters,
@@ -204,7 +203,8 @@ server send it. An earlier note in this project described `Roll` as the Mongchon
 clerk; that was wrong. The lottery NPCs (`9Blo` in Bichon, `9Mlo` in Mongchon) sell
 彩票 through an ordinary `[TRADE]` block and print the prize table as plain text --
 1 等 1,000,000 金币 down to 6 等 500 -- and the scratching happens in M2's own item
-handling, not through this packet.
+handling, not through this packet. Here `Lottery.cs` does it with the odds of 1.76's own `!setup.txt`; a ticket costs
+600 and is worth 533 on average.
 
 ## Faults in 1.76's own data, kept as they are
 
@@ -368,9 +368,24 @@ The 景物 switch in the top bar goes back to the classic art at any time.
   the importer reads as well. Players get riddles, and hints when they come near; a recipe goes to the client only once it is found out
   (`Info.Flags[1600 + number]`, so those numbers never change either). A medicine is a potion of Shape 7: the stronger takes the place of the weaker,
   the same draws it out to an hour at most. The old 神水 (Shape 3) do not keep to that: one drunk after a strong medicine still draws it out.
+- **The tops of Bichon's walls** can be walked on. `Tools/MapArt/ramparts.py` opens the cells the art always had cobbles
+  for, up the ramps in the west, north and east corners, and shuts what touches them; `MapArt/0.ground` holds the changes.
+  `Envir/Ramparts.txt`, which it writes, has the doors through towers and gatehouses (the importer makes them movements
+  within map 0) and the row each piece of wall stands on, so the web client draws people before it. The native client does
+  not: there a wall hides whoever is on top.
+- **A door taken too soon** after the last one (two seconds) opens as soon as it may to whoever still stands in it. In 祖玛阁
+  one often comes out a step from the next door. The nine maps of 祖玛阁 are the same on purpose; from 五层 the shortest way to
+  七层大厅 is by the doors upper left, lower right, lower left, upper right, lower right.
+- **Skills while sprinting or leaping.** A cast comes between two strides of 疾跑, which then goes on; a skill key held down takes
+  turns with the strides. In the middle of 轻功 every spell can be cast but those that move the caster (`CastsInAir`), and a cast
+  does not bring the landing forward.
+- **Pets** grow by the sums of 1.76 (`MonsterObject.PetGrowth`) and carry their level in their name. 神兽 strikes every 1.5 s less 0.1 s for each level of the spell, as there. 狼 is skinned for its meat.
+- **One fault costs one player**, not the server (`Envir.Fault`): the connection is dropped, a monster that keeps failing is
+  removed, the log says why. The gateway slows a client that floods (`Pace`), and the server never bans loopback, which is
+  everybody. A simulation still stops at the first error.
 - **The ground of map 2** is ours: `Tools/MapArt/valley.py` lays turf and digs pools in the original and checks that no way is cut.
   Maps are not in the repository, so `MapArt/2.ground` holds only the changes and `install.sh` lays them (`ground.py`). The importer
-  leaves a `2.map` that is there alone. In the web client `herbs.js` adds flowers, reeds and lotus, and `pondEdge` gives the pools a soft
+  leaves a map with a `.ground` that is there alone. In the web client `herbs.js` adds flowers, reeds and lotus, and `pondEdge` gives the pools a soft
   shore; the native client shows the pools with square edges.
 - **The heights.** Ten patches of snow on top of the cliffs of map 2 (`PEAKS` in `valley.py`), which no path leads to: each is within a
   leap of 20 cells of ground one can walk to. 雪莲, 冬虫夏草 and 灵芝 (place 峰, numbers 461-463, not from the book) grow only there.

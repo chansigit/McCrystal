@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Helm, bearingOf, nearBridge, readBridges, speedOn, strideTime, under, windAt, windForce, windName } from "./helm.js";
+import { Helm, bearingOf, nearBridge, readBridges, setClock, seaTime, speedOn, strideTime, under, windAt, windForce, windName } from "./helm.js";
 
 const STEP = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
 function sail(helm, at, water, strides) {
@@ -60,4 +60,15 @@ test("the wind helps nobody past full speed and is named after where it comes fr
     assert.ok(now.strength > 0.2 && now.strength <= 1 && windForce(now) >= 2 && windForce(now) <= 7);
     for (let d = 0; d < 8; d++) assert.ok(strideTime(d, t) >= 600 && strideTime(d, t) < 1300);
   }
+});
+test("the server reckons the same wind, by its own clock", () => {
+  // The same figures as in Tests/Regression.
+  for (const [time, up, downRight, left] of [[1700000000000, 0.7502136164876356, 0.9989485358060065, 0.7744050845460471],
+    [1766700000000, 0.7748851051143375, 0.9859768729146215, 0.6806654479754911]])
+    [[0, up], [3, downRight], [6, left]].forEach(([d, speed]) => assert.ok(Math.abs(600 / strideTime(d, time) - speed) < 1e-9));
+  setClock(Date.now() + 7200000);
+  assert.ok(Math.abs(seaTime() - Date.now() - 7200000) < 50);
+  setClock(NaN);
+  assert.ok(seaTime() - Date.now() > 7000000, "a missing date changes nothing");
+  setClock(Date.now());
 });
