@@ -616,9 +616,9 @@ static void Leaps()
     Check(Plan(".###..", 1) == new Footwork.Flight(5, 3));                              // a wall near by is cleared, asked or not
     Check(Plan("#####xx.", 2) == new Footwork.Flight(8, 5));
     Check(Plan("....##..", 2) == new Footwork.Flight(2, 0) && Plan("....##..", 5) == new Footwork.Flight(7, 2));
-    Check(Plan(new string('#', 45) + "..", 9) == new Footwork.Flight(46, 45));
-    Check(Plan(new string('#', 60) + "..", 9) == null && Plan("....", 9) == null);
-    Check(Footwork.Price(new(4, 0)) < Footwork.Price(new(6, 2)) && Footwork.Price(new(46, 45)) < 0.5);
+    Check(Plan(new string('#', 19) + "..", 9) == new Footwork.Flight(20, 19));
+    Check(Plan(new string('#', 20) + "..", 9) == null && Plan("....", 9) == null);
+    Check(Footwork.Price(new(4, 0)) < Footwork.Price(new(6, 2)) && Footwork.Price(new(20, 19)) < 0.25);
     Check(Footwork.Price(new(20, 0)) > Footwork.Price(new(6, 0)));                      // no free travel over open ground
     Check(Footwork.Drain(0) == 0.01 && Footwork.Drain(10_000) > 5 * Footwork.Drain(0));
 }
@@ -672,7 +672,7 @@ static void HerbsGrow()
     foreach (string line in File.ReadLines(Path.Combine(PackEnvir(), "Herbs.txt")).Where(l => l.Length > 0 && l[0] != ';'))
     {
         string[] p = line.Split(' ');
-        Check(p.Length == 7 && book.ContainsKey(p[0]) && "林草荒水崖树野".Contains(p[3]) && "常雨雾晴夜".Contains(p[4]));
+        Check(p.Length == 7 && book.ContainsKey(p[0]) && ("林草荒水崖树峰野".Contains(p[3]) || p[3].Split(',').Length == 3) && "常雨雾晴夜露".Contains(p[4]));
         Check(int.Parse(p[2]) > 0 && int.Parse(p[5]) is >= 1 and <= 3 && int.Parse(p[6]) > 0);
     }
 
@@ -680,6 +680,9 @@ static void HerbsGrow()
     Check(Up("常", WeatherSetting.Snow) && Up("雨", WeatherSetting.Rain | WeatherSetting.Heavy) && !Up("雨", WeatherSetting.Fog));
     Check(Up("雾", WeatherSetting.Fog) && Up("晴", WeatherSetting.None) && !Up("晴", WeatherSetting.Rain));
     Check(Up("夜", WeatherSetting.None, LightSetting.Night) && !Up("夜", WeatherSetting.None));
+
+    Check(Server.MirEnvir.Herbs.TooWet(WeatherSetting.Rain) && Server.MirEnvir.Herbs.TooWet(WeatherSetting.Snow) && !Server.MirEnvir.Herbs.TooWet(WeatherSetting.Fog));
+    Check(Cook.Gentle(Campfire.HearthHeat) == 1 && Cook.Gentle(0.8) > Cook.Gentle(1.0) && Cook.Gentle(1.0) >= 0.7);   // tea wants a gentle fire
 
     int Yield(Server.MirEnvir.CookBook.Doneness stage, int rare) => Herbalist.Yield(stage, rare);
     Check(Yield(Server.MirEnvir.CookBook.Doneness.Perfect, 1) == 2 && Yield(Server.MirEnvir.CookBook.Doneness.Perfect, 3) == 1);

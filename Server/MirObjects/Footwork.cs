@@ -17,7 +17,7 @@ namespace Server.MirObjects
         public const int Stride = 3;
         public const long StrideTime = 300;
         /// <summary>The farthest a leap goes, how near what it clears has to be, and the clear ground it crosses for nothing.</summary>
-        public const int Farthest = 60, Near = 3, Free = 6;
+        public const int Farthest = 20, Near = 3, Free = 6;
         /// <summary>The open cells there have to be around the end of a leap, so that nobody lands in a hole in a wall.</summary>
         private const int Room = 30;
 

@@ -10,6 +10,7 @@ export function stageAt(percent) {
   return percent >= PERFECT_AT && percent < PAST_AT ? "perfect" : "done";
 }
 const WORDS = { raw: "还是生的…", done: "熟了，滋滋冒油", perfect: "火候正好！", burnt: "烤焦了" };
+const TEA = { raw: "叶子还湿着…", done: "焙干了，茶香出来了", perfect: "火候正好！", burnt: "焙焦了" };
 
 export class RoastBar {
   /// <summary>takeOff is called when the player clicks the bar or presses its key.</summary>
@@ -27,6 +28,7 @@ export class RoastBar {
     if (type === "ExpireTimer") this.stop();
     else {
       this.since = this.clock(); this.until = this.since + packet.Seconds * 1000;
+      this.said = this.key === ROAST_KEY && packet.Type === 1 ? TEA : this.words; // Cook.cs: 1 for tea
       this.root.hidden = false;
       this.draw();
     }
@@ -45,7 +47,7 @@ export class RoastBar {
     this.root.querySelector("i").style.left = `${percent}%`;
     this.root.dataset.stage = stage;
     const words = this.root.querySelector("strong");
-    if (words.textContent !== this.words[stage]) words.textContent = this.words[stage];
+    if (words.textContent !== this.said[stage]) words.textContent = this.said[stage];
     requestAnimationFrame(() => this.draw());
   }
 }

@@ -143,7 +143,7 @@ const characterStats = new CharacterStats(() => state.user, () => state.items);
 const playerTrade = new PlayerTrade(() => state.user, (index) => state.items.get(index), send);
 const group = new GroupPanel(() => state.user, send);
 const herbBar = new RoastBar(() => { if (state.digging != null) send("CallNPC", { ObjectID: state.digging, Key: "[@PICK]" }); },
-  $("herb-bar"), undefined, "herb", { raw: "松土…", done: "根露出来了", perfect: "就是现在，起！", burnt: "挖过头了" });
+  $("herb-bar"), undefined, "herb", { raw: "还早…", done: "可以了", perfect: "就是现在，起！", burnt: "过头了" });
 const brewBar = new RoastBar(() => apothecary.ask("OFF"), $("brew-bar"), undefined, "brew", { raw: "还没到火候…", done: "药香出来了", perfect: "火候正好！", burnt: "煎干了" });
 const apothecary = new ApothecaryPanel({ getUser: () => state.user, getInfo: (index) => state.items.get(index), getEntity: (id) => world.entities.get(id), send, bar: brewBar });
 const herbalPanel = new HerbalPanel({ send, getUser: () => state.user });

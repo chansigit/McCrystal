@@ -11,7 +11,7 @@ namespace Server.MirEnvir
         /// <summary>A boat this close to the side of a map crosses over, and comes out well clear of it.</summary>
         public const int Edge = 4, Arrival = 12;
         /// <summary>Water that reaches fewer cells than this is a pond, not the sea.</summary>
-        private const int Sea = 3000;
+        public const int Sea = 3000;
 
         public sealed record Route(Map From, char Side, Map To, char ToSide);
 

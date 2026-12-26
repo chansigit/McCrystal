@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keeps the changes to the ground of a map apart from the map, which is not ours to give away.
+"""Keeps the changes to a map apart from the map, which is not ours to give away.
 
     python3 Tools/MapArt/ground.py make ORIGINAL/2.map Packs/mir-176/Maps/2.map Packs/mir-176/MapArt/2.ground
     python3 Tools/MapArt/ground.py lay Packs/mir-176/Maps/2.map Packs/mir-176/MapArt/2.ground
@@ -10,16 +10,15 @@ import struct
 import sys
 import zlib
 
-HEAD, CELL = 52, 12
+HEAD = 52
 
 
 def make(original, changed, out):
     a, b = open(original, "rb").read(), open(changed, "rb").read()
     assert len(a) == len(b) and a[:HEAD] == b[:HEAD]
-    found = [(at, b[at:at + 2]) for at in range(HEAD, len(a), CELL) if a[at:at + CELL] != b[at:at + CELL]]
-    assert all(a[at + 2:at + CELL] == b[at + 2:at + CELL] for at, _ in found), "more than the ground is changed"
+    found = [(at, b[at:at + 2]) for at in range(HEAD, len(a), 2) if a[at:at + 2] != b[at:at + 2]]
     open(out, "wb").write(zlib.compress(struct.pack("<I", len(a)) + b"".join(struct.pack("<I", at) + v for at, v in found), 9))
-    print(len(found), "cells")
+    print(len(found), "changes")
 
 
 def lay(path, patch):

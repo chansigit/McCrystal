@@ -20,6 +20,12 @@ namespace Server.MirEnvir
         /// <summary>How long after word of a rare one there is none again: a fog brings up all of a kind at once.</summary>
         private const long Quiet = 20 * 60 * 1000;
 
+        /// <summary>The first and the last of the tiles of snow that Tools/MapArt/valley.py lays on heights only a leap gets to.</summary>
+        private const int Snow = 4450, Thaw = 4554;
+
+        /// <summary>What the leaves of a tea are called before they are roasted, before its name, and the class of teas in the book.</summary>
+        public const string Fresh = "鲜", Tea = "茶";
+
         public enum Poison { None, Slight, Poisonous, Deadly }
         public sealed record Herb(int Number, string Name, string Class, string Warmth, string Tastes, Poison Toxic);
 
@@ -53,15 +59,20 @@ namespace Server.MirEnvir
             {
                 string[] p = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
                 if (p.Length == 0 || p[0].StartsWith(';')) continue;
-                if (p.Length != 7 || !Book.TryGetValue(p[0], out Herb herb) || findItem(p[0]) is not { } item || findMap(p[1]) is not { } map
+                if (p.Length != 7 || !Book.TryGetValue(p[0], out Herb herb) || (findItem(p[0]) ?? findItem(Fresh + p[0])) is not { } item || findMap(p[1]) is not { } map
                     || !int.TryParse(p[2], out int count) || !int.TryParse(p[5], out int rare) || !int.TryParse(p[6], out int minutes)
-                    || "常雨雾晴夜".IndexOf(p[4], StringComparison.Ordinal) < 0)
+                    || "常雨雾晴夜露".IndexOf(p[4], StringComparison.Ordinal) < 0)
                 {
                     MessageQueue.Instance.Enqueue($"Herbs.txt: cannot use '{line}'");
                     continue;
                 }
                 if (!grounds.TryGetValue(map, out var ground)) grounds[map] = ground = Grounds(map);
-                if (!ground.TryGetValue(p[3], out var places) || places.Count == 0)
+                // A tea garden is a circle on the map: x,y,cells.
+                int[] circle = p[3].Contains(',') ? p[3].Split(',').Select(n => int.TryParse(n, out int v) ? v : 0).ToArray() : null;
+                List<Point> places = circle is { Length: 3 }
+                    ? ground["野"].Where(at => (at.X - circle[0]) * (at.X - circle[0]) + (at.Y - circle[1]) * (at.Y - circle[1]) <= circle[2] * circle[2] && !map.Woods.Near(at)).ToList()
+                    : ground.GetValueOrDefault(p[3]);
+                if (places == null || places.Count == 0)
                 {
                     MessageQueue.Instance.Enqueue($"Herbs.txt: there is no such place on the map for '{line}'");
                     continue;
@@ -87,7 +98,7 @@ namespace Server.MirEnvir
         /// <summary>The cells of each kind of ground on a map, by the pictures it is drawn with.</summary>
         private static Dictionary<string, List<Point>> Grounds(Map map)
         {
-            var kinds = new[] { "林", "草", "荒", "水", "崖", "树", "野" }.ToDictionary(k => k, _ => new List<Point>());
+            var kinds = new[] { "林", "草", "荒", "水", "崖", "树", "峰", "野" }.ToDictionary(k => k, _ => new List<Point>());
             string file = Path.Combine(Settings.MapPath, map.Info.FileName + ".map");
             if (!File.Exists(file)) return kinds;
             byte[] bytes = File.ReadAllBytes(file);
@@ -95,6 +106,24 @@ namespace Server.MirEnvir
             if (bytes.Length < 52 + (long)map.Width * map.Height * 12) return kinds;
             int Tile(int x, int y) => (BitConverter.ToUInt16(bytes, 52 + ((x & ~1) * map.Height + (y & ~1)) * 12) & 0x7FFF) - 1;
             bool Free(int x, int y) => x >= 0 && y >= 0 && x < map.Width && y < map.Height && map.GetCell(x, y).Valid;
+            // What likes water does not grow by the sea.
+            var salt = new Dictionary<Point, bool>();
+            bool Salt(Point shore)
+            {
+                Point? wet = null;
+                for (int way = 0; way < 16 && wet == null; way++)
+                    if (Functions.PointMove(shore, (MirDirection)(way % 8), 1 + way / 8) is var by && map.GetCell(by).Water) wet = by;
+                if (wet is not { } start) return false;
+                if (salt.TryGetValue(start, out bool known)) return known;
+                var pool = new List<Point> { start };
+                var seen = new HashSet<Point>(pool);
+                for (int i = 0; i < pool.Count; i++)
+                    for (int way = 0; way < 8; way++)
+                        if (Functions.PointMove(pool[i], (MirDirection)way, 1) is var next && next.X >= 0 && next.Y >= 0 && next.X < map.Width && next.Y < map.Height
+                            && map.GetCell(next).Water && seen.Add(next)) pool.Add(next);
+                foreach (Point cell in pool) salt[cell] = pool.Count >= SeaRoutes.Sea;
+                return salt[start];
+            }
             for (int x = 2; x < map.Width - 2; x++)
                 for (int y = 2; y < map.Height - 2; y++)
                 {
@@ -108,10 +137,11 @@ namespace Server.MirEnvir
                         if (map.GetCell(beside).Water || map.GetCell(Functions.PointMove(at, (MirDirection)way, 2)).Water) water++;
                         else if (!Free(beside.X, beside.Y)) walls++;
                     }
-                    if (walls > 5) continue;                                      // nobody would get there
                     int tile = Tile(x, y);
+                    if (tile is >= Snow and <= Thaw) { kinds["峰"].Add(at); continue; }
+                    if (walls > 5) continue;                                      // nobody would get there
                     kinds["野"].Add(at);
-                    if (water > 0) kinds["水"].Add(at);
+                    if (water > 0) { if (!Salt(at)) kinds["水"].Add(at); }
                     else if (map.Woods.Near(at)) kinds["树"].Add(at);
                     else if (walls >= 2) kinds["崖"].Add(at);
                     else if (walls > 0) continue;
@@ -135,6 +165,10 @@ namespace Server.MirEnvir
                 _ => true,
             };
         }
+
+        /// <summary>《茶经》: 其日有雨不采. And in a fog there is one more to pick.</summary>
+        public static bool TooWet(WeatherSetting weather) => (weather & (WeatherSetting.Rain | WeatherSetting.Snow)) != 0;
+        public static int InFog(WeatherSetting weather) => (weather & WeatherSetting.Fog) != 0 ? 1 : 0;
 
         public void Process()
         {

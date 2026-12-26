@@ -1,7 +1,7 @@
 import { requirementText } from "./inventory.js";
-import { WOOD_HEAT, mealLines, spiceLines } from "./meal.js";
+import { WOOD_HEAT, mealLines, teaLines, spiceLines } from "./meal.js";
 import { herbal } from "./herbs.js";
-import { GRADES, foodGrade, isHerb, isMeal, isSpice, isTreated, isWood } from "./item-icon.js";
+import { GRADES, foodGrade, isHerb, isLeaf, isMeal, isSpice, isTea, isTreated, isWood } from "./item-icon.js";
 
 const RANGES = [["攻击", "MinDC", "MaxDC"], ["魔法", "MinMC", "MaxMC"], ["道术", "MinSC", "MaxSC"],
   ["防御", "MinAC", "MaxAC"], ["魔御", "MinMAC", "MaxMAC"]];
@@ -27,11 +27,13 @@ export function wearText(item, info) {
 export function itemLines(item, info) {
   if (!item || !info) return [];
   if (isMeal(info)) return [wearText(item, info), ...mealLines(item, info), `重量 ${info.Weight}`];
+  if (isTea(info)) return [wearText(item, info), ...teaLines(item, info), "同时只有一种茶的茶劲", `重量 ${info.Weight}`];
+  if (isLeaf(info)) return ["刚采的茶叶，还是湿的", "到火上焙干了才能喝，火要文，长明灶别添柴", `数量 ${item.Count}`, `重量 ${info.Weight}`];
   if (isWood(info)) return [`火力 ${WOOD_HEAT[info.Effect] ?? 100}%`, "双击在野外生火，每根烧 1 分钟", `数量 ${item.Count}`, `重量 ${info.Weight}`];
   if (isHerb(info)) {
     const herb = herbal.byName.get(info.Name);
     return [...(herb ? [`${herb.kind} · 性${herb.warmth} · 味${[...herb.tastes].join("、")}${herb.poison ? ` · ${herb.poison}` : ""}`] : []),
-      ...(isSpice(info) ? spiceLines(info) : ["有毒，找白景琦用药炉炮制后才能入药"]), "毒蛇山谷的白景琦收购", `数量 ${item.Count}`, `重量 ${info.Weight}`];
+      ...(isSpice(info) ? spiceLines(info) : ["有毒，找白景琦用药炉炮制后才能入药"]), "毒蛇山谷西边水潭旁的白景琦收购", `数量 ${item.Count}`, `重量 ${info.Weight}`];
   }
   if (isTreated(info)) return ["炮制过，毒已去尽，可以配药", `数量 ${item.Count}`, `重量 ${info.Weight}`];
   if (isSpice(info)) return [...spiceLines(info), `数量 ${item.Count}`, `重量 ${info.Weight}`];

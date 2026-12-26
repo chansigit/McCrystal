@@ -1,21 +1,31 @@
 #!/usr/bin/env python3
 """Makes 毒蛇山谷 (map 2) a valley to look for herbs in: turf over most of the cracked flats, and pools with a brook.
 
-    python3 Tools/MapArt/valley.py ORIGINAL/2.map Packs/mir-176/Maps/2.map
+    python3 Tools/MapArt/valley.py ORIGINAL/2.map Packs/mir-176/Maps/2.map Build/Client/Debug/Data/Map/WemadeMir2
 
-Only the ground is changed, two cells by two as it is drawn, and only where nothing stands on it. Water cannot be
+The ground is changed, two cells by two as it is drawn, and only where nothing stands on it; one low ledge is taken away. Water cannot be
 walked on, so no pool is dug that would cut a way: whatever could be reached before still can, but for the pools.
+The bare earth beyond the south-west of the valley, where nobody could go, is the sea, with a beach before it.
+Some of the heights have a patch of snow to stand on, which no way leads to: only a leap (Footwork.cs) does.
 """
 import sys
 from collections import deque
+from pathlib import Path
 
 import numpy as np
+
+from render import CH, CW, sprite
 
 SAND, MEADOW, DEEP, WATER, CRACKED = 0, 950, 1450, 1800, 2050   # the first of five tiles alike
 # Where the pools are: x, y and how far across and down, in cells. A brook joins those of a row.
 POOLS = [(62, 232, 11, 9), (88, 296, 14, 10), (112, 172, 10, 8), (122, 340, 9, 7), (455, 352, 15, 10), (438, 420, 9, 7), (476, 318, 8, 6),
          (212, 250, 11, 9), (400, 170, 12, 9), (300, 390, 11, 9), (450, 262, 11, 8)]
 BROOKS = [(2, 0, 1, 3), (6, 4, 5)]
+EARTH = 350                                                     # what lies where nobody goes
+COAST = [(0, 372), (40, 380), (66, 412), (96, 468), (120, 480), (150, 486), (160, 526), (184, 562), (214, 588), (226, 600)]  # the sea keeps below it
+LEDGE = np.s_[44:51, 385:393]                                   # what is taken away, where it is lowest,
+WAY = (38, 388), (56, 386), 3.2                                 # for the way down to the beach: from, to and how wide to each side
+SNOW, THAW, PEAKS, LEAP = 4450, 4550, 10, 20                    # its tiles (every fifth), those where the earth shows, how many heights have it, and the farthest a leap goes
 FORD = 22                                                       # cells of brook from one ford to the next
 
 
@@ -41,6 +51,22 @@ def reached(free, start):
                     seen[p] = True
                     todo.append(p)
     return seen
+
+
+def hidden(words, files, art):
+    """The tiles that a picture standing in front covers: a cliff reaches many cells up from the one it stands on."""
+    w, h = words.shape[:2]
+    over = np.zeros((w // 2, h // 2), bool)
+    for x, y in np.argwhere(((words[..., 1] | words[..., 2]) & 0x7FFF) > 0):
+        file = files[x, y]
+        for word, name in ((words[x, y, 1], "Smtiles"), (words[x, y, 2], f"Objects{file + 1 if file else ''}")):
+            picture = sprite(art, name, int(word & 0x7FFF) - 1) if word & 0x7FFF else None
+            if picture is None: continue
+            rows, columns = np.nonzero(picture[..., 3] > 0.2)
+            i, j = (x + columns // CW) // 2, (y + 1 - (picture.shape[0] - rows + CH - 1) // CH) // 2
+            inside = (i < w // 2) & (j >= 0) & (j < h // 2)
+            over[i[inside], j[inside]] = True
+    return over
 
 
 def main():
@@ -122,11 +148,81 @@ def main():
     bank = around & ~wet & ((new < 5) | flats) & (new != -1)
     new[bank] = (MEADOW + fives)[bank]
     new[wet] = (WATER + fives)[wet]
+
+    # The sea, and sand between it and whatever is not bare earth.
+    def within(cells, reach):
+        found = np.zeros(cells.shape, bool)
+        for i, j in zip(*np.nonzero(cells & ~(np.roll(cells, 1, 0) & np.roll(cells, -1, 0) & np.roll(cells, 1, 1) & np.roll(cells, -1, 1)))):
+            a, b = max(0, i - 5), max(0, j - 5)
+            part = np.s_[a:i + 6, b:j + 6]
+            found[part] |= np.hypot(x[part] - x[i, j], y[part] - y[i, j]) < reach[part]
+        return found | cells
+    middle[LEDGE] = 0
+    front[LEDGE] = 0
+    empty = ((middle | front) & 0x7FFF) == 0
+    empty = empty[::2, ::2] & empty[1::2, ::2] & empty[::2, 1::2] & empty[1::2, 1::2]
+    earth = (tile >= EARTH) & (tile < EARTH + 5) & empty
+    below = y > np.interp(x, *zip(*COAST)) + (n - 0.5) * 14
+    sea = earth & below & ~within(~earth, 5 + 5 * n) & (x < 226)
+    for _ in range(3):
+        beside = sum(np.roll(sea, s, (0, 1)).astype(int) for s in ((0, 1), (1, 0), (0, -1), (-1, 0)))
+        sea &= beside >= 2
+    # Bare earth stays under the cliffs, which bring their own, and nobody is let in behind them.
+    over = hidden(words, cells[..., 10], Path(sys.argv[3]))
+    foot = over | sum(np.roll(over, s, (0, 1)) for s in ((0, 1), (1, 0), (0, -1), (-1, 0))).astype(bool)
+    shore = earth & ~sea & within(sea, 5 + 5 * n)
+    (ax, ay), (bx, by), wide = WAY
+    s = np.clip(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 1)
+    way = (np.hypot(x - ax - s * (bx - ax), y - ay - s * (by - ay)) < wide) & empty & ~over & ~sea & (tile >= 0)
+    beach = shore & ~foot | way & earth
+    new[beach] = (SAND + fives)[beach]
+    new[sea] = (WATER + fives)[sea]
+    # The map had a rim of ground there that looked open and was not.
+    rim = within(beach, np.full(tile.shape, 9.0)) & (tile >= 0) & (tile < EARTH) & empty & ~wet
+    rim |= within(beach, np.full(tile.shape, 9.0)) & (tile >= MEADOW) & (tile < MEADOW + 5) & empty & ~wet
+    dry = np.repeat(np.repeat((shore | rim | way) & ~over, 2, 0), 2, 1)
+    back[dry] &= 0x7FFF
+    out |= dry & (((middle | front) & 0x8000) == 0)
+
+    # Snow on the heights: a patch each, off every way but within a leap of one, and far from the others.
+    ways = reached(out, start)
+    level = np.argwhere(ways)
+    def leaps(px, py):
+        """From how many cells of the ways a leap comes down in the middle of a patch."""
+        a, b = np.abs(level[:, 0] - px), np.abs(level[:, 1] - py)
+        return ((np.maximum(a, b) <= LEAP - 2) & ((a == b) | (a == 0) | (b == 0))).sum()
+    bare = earth & ~sea & ~shore & ~foot & ~np.roll(foot, 1, 0) & ~np.roll(foot, -1, 0)
+    spots = []
+    for i, j in np.argwhere(bare):
+        px, py = 2 * i + 1, 2 * j + 1
+        if not (12 < px < w - 12 and 14 < py < h - 12): continue
+        patch = ((x - px) / 5.2) ** 2 + ((y - py) / 4.6) ** 2 < 1
+        if (patch & ~bare).any() or ways[px - 8:px + 9, py - 7:py + 8].any(): continue
+        if (from_ := leaps(px, py)) >= 5: spots.append((px, py, from_, patch))
+    peaks = [min(spots, key=lambda p: np.hypot(p[0] - 70, p[1] - 260))]       # the first is by the herbalist
+    while len(peaks) < PEAKS:
+        far = lambda p: min(np.hypot(p[0] - q[0], p[1] - q[1]) for q in peaks)
+        best = max(spots, key=far)
+        if far(best) < 40: break
+        peaks.append(best)
+    for _x, _y, _, patch in peaks:
+        rag = ((x - _x) / 6.4) ** 2 + ((y - _y) / 5.6) ** 2 + 1.6 * (rng.random(tile.shape) - 0.5)
+        patch = patch | (rag < 1.1) & bare
+        new[patch] = (THAW + fives)[patch]
+        core = patch & (rag < 0.55)
+        new[core] = (SNOW + 5 * fives)[core]
+        top = np.repeat(np.repeat(patch, 2, 0), 2, 1)
+        back[top] &= 0x7FFF
+        assert not (((middle | front) & 0x8000) > 0)[top].any()
+        out |= top
+    print("snow at", [(int(p[0]), int(p[1]), int(p[2])) for p in peaks], "of", len(spots))
     changed = new != tile
     back[::2, ::2][changed] = ((back[::2, ::2] & 0x8000) | (new + 1).astype(np.uint16))[changed]
     back[full] |= 0x8000
+    drawn = np.repeat(np.repeat(new, 2, 0), 2, 1)
+    assert (back[(drawn >= WATER) & (drawn < WATER + 5)] & 0x8000).all(), "water to walk on"
     open(sys.argv[2], "wb").write(data)
-    print(f"{changed.sum()} tiles of ground changed, {wet.sum()} of them water; {before.sum()} cells to walk on before, {reached(out, start).sum()} now")
+    print(f"{changed.sum()} tiles of ground changed, {wet.sum()} of them pools and {sea.sum()} the sea; {before.sum()} cells to walk on before, {reached(out, start).sum()} now")
 
 
 main()

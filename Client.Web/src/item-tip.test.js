@@ -19,3 +19,9 @@ test("meat and ore have a quality, not wear", () => {
   const item = { CurrentDura: 8164, MaxDura: 10000, Count: 1 };
   assert.deepEqual([14, 15].flatMap((Type) => itemLines(item, { Type })), ["品质 8", "品质 8（上等）"]);
 });
+test("tea says what a cup does, and fresh leaves that they want roasting", () => {
+  const cup = { Name: "紫笋茶", Type: 13, Shape: 8, Weight: 1, Durability: 10000, Stats: { Accuracy: 2, Agility: 2, SpellRecovery: 4 } };
+  const lines = itemLines({ CurrentDura: 10000, MaxDura: 10000, Count: 1 }, cup);
+  assert.ok(lines[0].startsWith("品质 10") && lines.includes("持续 40 分钟") && lines.some((line) => line.includes("准确")), lines.join());
+  assert.ok(itemLines({ Count: 3, CurrentDura: 0, MaxDura: 0 }, { Name: "鲜紫笋", Type: 16, Shape: 44, Weight: 1 }).some((line) => line.includes("焙干")));
+});

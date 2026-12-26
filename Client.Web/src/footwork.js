@@ -3,13 +3,13 @@ import { ALL_KEYS, keyName, slotForKey } from "./skills.js";
 import { directionTo } from "./movement.js";
 import { tileDistance } from "./combat.js";
 
-export const STRIDE = 3, STRIDE_TIME = 300, HOP = 6, FARTHEST = 60;
+export const STRIDE = 3, STRIDE_TIME = 300, HOP = 6, FARTHEST = 20;
 export const airtime = (cells) => Math.min(2400, 400 + 45 * cells);
 /// <summary>How high a leap goes, in pixels of the world.</summary>
 export const height = (cells) => Math.min(230, 60 + 9 * cells);
 export const ARTS = {
   sprint: { name: "疾跑", about: "按住往鼠标方向冲，越久越耗血", keys: "VNHJBYUO" },
-  leap: { name: "轻功", about: "往鼠标方向跳，能翻墙过河，越远越耗血", keys: "BNHJVYUO" },
+  leap: { name: "轻功", about: "往鼠标方向跳，能翻墙过河，最远二十步，越远越耗血", keys: "BNHJVYUO" },
 };
 const STORE = "crystal-footwork";
 const slot = (letter) => slotForKey({ code: `Key${letter}`, key: letter });

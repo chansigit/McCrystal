@@ -32,6 +32,7 @@ namespace Server.MirObjects
             if (Envir.Herbs?.Find(player.CurrentMap, id) is not { } found) return true;
             if (!Functions.InRange(found.CurrentLocation, player.CurrentLocation, Reach)) return true;
             if (player.Dead || player.RidingMount || player.Cook.Busy || player.Apothecary.Busy) return true;
+            if (found.Field.Herb.Class == Herbs.Tea && Herbs.TooWet(player.CurrentMap.Weather)) { Say("《茶经》说，其日有雨不采。等天晴了再来，有雾更好。"); return true; }
             Begin(found);
             return true;
         }
@@ -44,7 +45,7 @@ namespace Server.MirObjects
             seconds = 3 + found.Field.Rare;
             health = player.HP;
             player.Enqueue(new S.SetTimer { Key = TimerKey, Type = (byte)found.Field.Rare, Seconds = seconds });
-            if (found.Field.Rare == 3) Rouse();
+            if (found.Field.Rare == 3 && found.Field.Herb.Class != Herbs.Tea) Rouse();
         }
 
         /// <summary>Snakes lie by what is precious.</summary>
@@ -61,7 +62,7 @@ namespace Server.MirObjects
                 if (!snake.Spawn(plant.CurrentMap, Functions.PointMove(plant.CurrentLocation, (MirDirection)Envir.Random.Next(8), 3)))
                     snake.Spawn(plant.CurrentMap, plant.CurrentLocation);
             }
-            Say("草丛里窜出两条蛇！");
+            Say("旁边窜出两条蛇！");
         }
 
         public void Process()
@@ -88,22 +89,23 @@ namespace Server.MirObjects
             Herbs.Herb herb = from.Field.Herb;
             CookBook.Doneness stage = CookBook.At(Envir.Time - since, seconds);
             int count = Yield(stage, from.Field.Rare);
-            bool clean = stage == CookBook.Doneness.Perfect;
+            bool clean = stage == CookBook.Doneness.Perfect, tea = herb.Class == Herbs.Tea;
             if (count == 0 && from.Field.Rare == 3 && stage == CookBook.Doneness.Done && Envir.Random.Next(2) == 0) count = 1;
             if (count > 0)
             {
+                if (tea) count += Herbs.InFog(player.CurrentMap.Weather);
                 UserItem item = Envir.CreateFreshItem(from.Field.Item);
                 item.Count = (ushort)count;
                 if (!player.CanGainItem(item)) { Stop("背包满了，药还长在那里。"); return; }
                 Envir.Herbs.Take(from);
-                Stop(clean ? $"连根起出，一根须都没断！" : null);
+                Stop(!clean ? null : tea ? "一芽一叶，采得干净！" : "连根起出，一根须都没断！");
                 player.GainFound(item);
                 Note(herb);
             }
             else
             {
                 Envir.Herbs.Take(from);
-                Stop(stage == CookBook.Doneness.Raw ? "太心急，根断在土里了。" : "挖过了头，药碎了。");
+                Stop(tea ? stage == CookBook.Doneness.Raw ? "太心急，嫩芽扯碎了。" : "手慢了，叶子捂坏了。" : stage == CookBook.Doneness.Raw ? "太心急，根断在土里了。" : "挖过了头，药碎了。");
             }
             // The juice of a poisonous one gets on the hands of whoever is clumsy.
             if (herb.Toxic >= Herbs.Poison.Poisonous && !clean)

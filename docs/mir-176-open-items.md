@@ -42,7 +42,7 @@ monsters. `Woods.cs` and `trees.js` find the trunks the same way, and a test com
 
 **疾跑 and 轻功** (`Server/MirObjects/Footwork.cs`, `footwork.js`) belong to every class. A sprint is three cells
 in 300 ms and costs 1% of all health a second, half a point more each second, down to a tenth of it. A leap goes
-over anything for up to 60 cells to the first good landing, for 2% and 1% more a cell cleared; not on maps without
+over anything for up to 20 cells to the first good landing, for 2% and 1% more a cell cleared; not on maps without
 teleport, nor where a siege is on. There is no picture of a runner with the hands behind the back, so
 the client leans the classic one, hides the weapon and leaves shadows behind it.
 
@@ -76,9 +76,10 @@ scenery by itself, since those stand among the players. It changes nothing but h
 
 **航海 (sailing) is ours, not 1.76's.** `Sailing` in Setup.ini turns it on. The maps mark water
 only by its ground tile, so `Map.IsWaterTile` and `src/sailing.js` both know the ten tiles;
-standing on water is what being in a boat means, and nothing else records it. Three 船夫, added
+standing on water is what being in a boat means, and nothing else records it. Four 船夫, added
 by `NpcStage.cs`, put a player on the water with the script command `SAIL map x y fare`, and
-`Envir/SeaRoutes.txt` joins the sides of maps. The boat is a Blender
+`Envir/SeaRoutes.txt` joins the sides of maps; 毒蛇山谷 has a sea in its south-west (`valley.py`), joined to
+沃玛森林 east of it, and 沃玛森林 is joined to 盟重. The boat is a Blender
 model (`Tools/BoatArt/boat.py`, then `pack.py`), 32 headings on a sheet, drawn by `src/boats.js`: it
 runs on and comes round slowly on screen only (`glide`), the server's steps are as ever. Wakes and
 reflections are painted into two pictures that the water filter reads. Still empty: sea monsters,
@@ -352,7 +353,7 @@ The 景物 switch in the top bar goes back to the classic art at any time.
   of text, read by `Tools/Herbal/read.py` from the pages of zh.wikisource (punctuation CC BY-SA, named in the panel).
   **A herb's number never changes:** a character's finds are `Info.Flags[1000 + number]`. Flags below 1000 belong to
   scripts and quests. The list of names without a text (有名未用) is not in it.
-- **What grows.** `Envir/Herbs.txt`: 40 herbs, 35 of them only in 毒蛇山谷 (map 2) and five on map 0 as well. To open more, add lines, a drawing in
+- **What grows.** `Envir/Herbs.txt`: 47 herbs: 38 only in 毒蛇山谷 (map 2), five on map 0 as well, and four teas. To open more, add lines, a drawing in
   `Tools/HerbArt/herbs.py`, and run the importer, which makes the items (last in the table, so no number moves).
 - **Picking** (`Herbs.cs`, `HerbPlant.cs`, `Herbalist.cs`; `herbs.js`, `herbal.js`): plants are `ObjectDeco` packets with an
   Image from 10000 up, asked for with `[@PICK]` and `[@HERBAL]`, so there is no new packet. The native client cannot draw or pick them.
@@ -365,6 +366,13 @@ The 景物 switch in the top bar goes back to the classic art at any time.
   Maps are not in the repository, so `MapArt/2.ground` holds only the changes and `install.sh` lays them (`ground.py`). The importer
   leaves a `2.map` that is there alone. In the web client `herbs.js` adds flowers, reeds and lotus, and `pondEdge` gives the pools a soft
   shore; the native client shows the pools with square edges.
+- **The heights.** Ten patches of snow on top of the cliffs of map 2 (`PEAKS` in `valley.py`), which no path leads to: each is within a
+  leap of 20 cells of ground one can walk to. 雪莲, 冬虫夏草 and 灵芝 (place 峰, numbers 461-463, not from the book) grow only there.
+  Tiles 4450-4554 mark the snow for the server and the native client; the web client draws earth there and drifts over it (`herbs.js`).
+- **Tea** (numbers 464-467, class 茶, after 陆羽《茶经》): 蒙顶 on map 3, 阳羡 on 1, 紫笋 on 4, 仙茗 on 5, each in a circle `x,y,radius` in
+  `Herbs.txt`. No picking in rain or snow, one leaf more in fog. The leaves (Shape 44) are roasted at a fire like meat (`Cook.cs`), better the
+  gentler the fire and without spice, to a tea (potion, Shape 8). One tea works at a time, and none is drunk in the first half of the last.
+  A picked bush is gone and comes up elsewhere in the grove. `Weather.txt` gives those maps more fog.
 
 ## Tools
 

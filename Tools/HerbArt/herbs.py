@@ -297,6 +297,49 @@ def trumpet(colour, inner, long=0.12):
     return flower
 
 
+TEAS = (("蒙顶", "3f7a38", "9cc65a"), ("阳羡", "4c8a3a", "b4d465"), ("仙茗", "357044", "8ecb84"), ("紫笋", "3f6e3c", "9a5a8a"))
+
+
+def tea_bush(green, tip):
+    """A low, round, close bush with the new shoots standing up out of it."""
+    ball((0, 0, 0.24), 0.35, "24451f", 0.75)
+    for k in range(330):
+        up, yaw = math.acos(1 - rng.random()), rng.uniform(0, TAU)
+        at = Vector((math.cos(yaw) * math.sin(up) * 0.4, math.sin(yaw) * math.sin(up) * 0.32, 0.1 + math.cos(up) * 0.4))
+        leaf(at, yaw + rng.uniform(-0.4, 0.4), 0.9 - up * 0.5, 0.15, 0.065, green, 0.7, 1.0)
+    for k in range(34):
+        up, yaw = math.acos(1 - 0.75 * rng.random()), rng.uniform(0, TAU)
+        at = Vector((math.cos(yaw) * math.sin(up) * 0.41, math.sin(yaw) * math.sin(up) * 0.33, 0.13 + math.cos(up) * 0.41))
+        for turn in (0, 2.4): leaf(at, yaw + turn, 1.25, 0.11, 0.035, tip, 0.3, 1.0)
+    for k in range(6): stem([(0, 0, 0), (math.cos(k) * 0.2, math.sin(k) * 0.15, 0.25)], 0.02, "5a4630")
+
+
+def tea_leaves(green, tip):
+    """A handful as picked: a bud and two leaves each."""
+    for k in range(16):
+        yaw, out = k * 2.4, 0.055 * k ** 0.5
+        at = (math.cos(yaw) * out, math.sin(yaw) * out, 0.17 - 0.03 * k ** 0.5)
+        if k < 6: leaf((-math.cos(yaw) * 0.1, -math.sin(yaw) * 0.1, 0.13), yaw, 0.3, 0.2, 0.09, green, 0.5, 1.0)
+        for turn, colour, long in ((0, tip, 0.17), (0.7, green, 0.23), (-0.7, green, 0.23)): leaf(at, yaw + turn, 0.55, long, 0.085, colour, 0.8, 1.0)
+
+
+def caterpillar(x, y, yaw):
+    """The dead grub, and the stalk that came out of its head."""
+    ahead = Vector((math.cos(yaw), math.sin(yaw), 0))
+    for k in range(8): ball(Vector((x, y, 0.045)) + ahead * (k - 7) * 0.032, 0.036 + 0.006 * math.sin(k * 0.45), "d9a03a")
+    line = arc((x, y, 0.05), yaw, 0.07, 0.46)
+    stem(line, 0.018, "5a3a22")
+    for k in range(6): ball(line[-1] + Vector((0, 0, k * 0.02 - 0.05)), 0.024 - 0.002 * k, "3f2616")
+
+
+def polypore(x, y, high, r):
+    """A lacquered cap on its stalk, with a pale rim."""
+    stem([(x + 0.05, y, 0), (x + 0.07, y, high * 0.6), (x, y, high)], 0.035, "5a1c12")
+    ball((x, y, high), r, "f0c878", 0.2)
+    ball((x, y, high + r * 0.05), r * 0.92, "a8281a", 0.24, rough=0.25, shine=0.9)
+    ball((x, y, high + r * 0.13), r * 0.55, "d8542a", 0.22, rough=0.25, shine=0.9)
+
+
 def bowl(liquid, *floating):
     """A bowl of medicine, and what floats on it."""
     ring = lambda r, z: [(math.cos(k * TAU / 32) * r, math.sin(k * TAU / 32) * r, z) for k in range(32)]
@@ -335,6 +378,13 @@ BREWS = {
     "p-牵牛子": lambda: slices("4a3a3a", "1f1818", 0.075), "p-钩吻": lambda: slices("b08a3a", "5a4420", 0.11),
 }
 HERBS = {
+    **{name: (lambda green, tip: lambda: tea_bush(green, tip))(green, tip) for name, green, tip in TEAS},
+    **{f"t-{name}": (lambda green, tip: lambda: tea_leaves(green, tip))(green, tip) for name, green, tip in TEAS},
+    **{f"c-{name}": (lambda k: lambda: bowl(k))(brew) for name, brew in zip([t[0] for t in TEAS], ("b8a04a", "9aa83e", "c4b86a", "a8743a"))},
+    "雪莲": lambda: (rock((0.05, 0.12, 0.0), 0.2, "dfe8ee"), rosette(8, 0.36, 0.1, "6f9a62", 0.6, 0.6, 1.1), stem([(0, 0, 0), (0, 0, 0.3)], 0.035, "8aa86a"),
+                    bloom((0, 0, 0.28), 9, 0.34, 0.2, "f7f8ea", "7a4a8a", 0.55, -0.5, 3, 1.1, 0.0), [ball((math.cos(i * 2.4) * 0.03 * i ** 0.5, math.sin(i * 2.4) * 0.03 * i ** 0.5, 0.4), 0.03, "7a3f8a") for i in range(12)]),
+    "冬虫夏草": lambda: (rock((0, 0.12, -0.02), 0.2, "dfe8ee"), grass(14, 0.24, 0.026, "7a8f4a", 0.9), [caterpillar(x, y, yaw) for x, y, yaw in ((-0.2, 0.0, 0.3), (0.06, -0.1, -0.2), (0.22, 0.05, 0.5))]),
+    "灵芝": lambda: (rock((0, 0.1, -0.02), 0.24), [polypore(x, y, high, r) for x, y, high, r in ((0.0, 0.0, 0.46, 0.27), (-0.27, -0.03, 0.26, 0.17), (0.26, -0.06, 0.2, 0.15))]),
     "人参": ginseng,
     "三七": lambda: ginseng("e4551f", 3, 0.32),
     "天麻": lambda: spikes(4, 0.85, "c98a4b", 0.12, 0.034, 0.45, "b5603a"),

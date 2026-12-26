@@ -6030,6 +6030,13 @@ namespace Server.MirObjects
                                 return;
                             }
                             break;
+                        case Cook.TeaShape:
+                            if (!Cook.Drink(item))
+                            {
+                                Enqueue(p);
+                                return;
+                            }
+                            break;
                         case MirEnvir.Medicines.PotionShape:
                             if (!Apothecary.Take(item))
                             {

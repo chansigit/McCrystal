@@ -28,7 +28,7 @@ import { Air, GroundWeather, paintPatches, Sky, SnowOnThings, wetTint } from "./
 import { waterCells, headingOf } from "./sailing.js";
 import { Boats } from "./boats.js";
 import { CAR, SEATS } from "./railway.js";
-import { DRESSED, STANDS, dress, herbOf, herbSprite, herbTexture, herbal, pondEdge } from "./herbs.js";
+import { DRESSED, STANDS, dress, herbOf, herbSprite, herbTexture, herbal, pondEdge, underSnow } from "./herbs.js";
 import { FLOOR, carDepth, layRailway, loadRailArt, railwayOn, showCar } from "./rail-art.js";
 import { effectiveSetting, needsDarkness, darknessColour, lightsFor, LIGHT_STOPS,
   LIGHT_SETTING } from "./lighting.js";
@@ -300,7 +300,7 @@ export class World {
         if (!texture) continue;
         node = herbSprite(texture, plant.x, plant.y, plant.size, plant.flip);
         node.zIndex = plant.y;
-        node.tint = plant.plant === "fern" ? 0xe6dc9c : 0xdce0cc;
+        node.tint = plant.plant === "snow" ? 0xffffff : plant.plant === "fern" ? 0xe6dc9c : 0xdce0cc;
         const layer = STANDS.has(plant.plant) ? this.objects : this.flora;
         if (layer === this.objects) node.zIndex += 13;
         layer.addChild(node); this.nodes.set(plant.key, node);
@@ -1288,12 +1288,12 @@ export class World {
           this.sprite(
             `b${x},${y}`,
             this.map.libraries[c[0]],
-            c[1],
+            underSnow(c[1], x, y),
             px,
             py,
             0,
             isRoughGround(this.map.libraries[c[0]], c[1]) ? this.roughTiles
-              : goesWithOpenGround(this.map.libraries[c[0]], c[1]) ? this.openTiles : this.paving,
+              : goesWithOpenGround(this.map.libraries[c[0]], underSnow(c[1], x, y)) ? this.openTiles : this.paving,
           );
           if (this.dressed && this.pondEdge?.has(y * this.map.width + x))
             this.sprite(`pond:${x},${y}`, this.map.libraries[c[0]], c[1], px, py, 0, this.banks);
