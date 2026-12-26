@@ -188,7 +188,8 @@ public static class ItemStage
                 Light = Lights.GetValueOrDefault(item.Name),
                 Image = MovedIcons.TryGetValue(item.Looks, out var moved) ? moved : (ushort)Math.Clamp(item.Looks, 0, ushort.MaxValue),
                 Durability = (ushort)Math.Clamp(item.DuraMax, 0, ushort.MaxValue),
-                Price = (uint)Math.Max(0, item.Price),
+                // 1.76 sells a ticket for 455, and one wins 533 on average (Server/MirObjects/Lottery.cs).
+                Price = item.Name == "彩票" ? 600 : (uint)Math.Max(0, item.Price),
                 RequiredClass = rule.Class,
                 RequiredGender = rule.Gender,
                 StartItem = StartItems.Contains(item.Name),

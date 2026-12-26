@@ -105,6 +105,8 @@ main() {
     maps
     # The valley of the herbs has ground of our own, laid over the map that was imported.
     python3 Tools/MapArt/ground.py lay Packs/mir-176/Maps/2.map Packs/mir-176/MapArt/2.ground
+    # So do the tops of Bichon's walls, which people can walk on.
+    python3 Tools/MapArt/ground.py lay Packs/mir-176/Maps/0.map Packs/mir-176/MapArt/0.ground
     build
     art
     step "Installed"

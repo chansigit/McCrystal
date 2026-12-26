@@ -20,13 +20,14 @@ import { objectEffects } from "./object-effect.js";
 import { monsterOverlays } from "./monster-overlay.js";
 import { poisonTint, poisonDots } from "./poison.js";
 import { findTrees, plantTree, putBehind, treeStrip, trunkOf } from "./trees.js";
+import { raised, readRamparts } from "./ramparts.js";
 import { isShore, isWetTile, WaterFilter } from "./water.js";
 import { footing, withoutFoot } from "./footing.js";
 import { goesWithOpenGround, isBank, isRoughGround, loadGround } from "./ground.js";
 import { warm } from "./warm.js";
 import { Air, GroundWeather, paintPatches, Sky, SnowOnThings, wetTint } from "./weather.js";
 import { waterCells, headingOf } from "./sailing.js";
-import { nearBridge, readBridges, under } from "./helm.js";
+import { nearBridge, readBridges, setClock, under } from "./helm.js";
 import { Boats } from "./boats.js";
 import { CAR, SEATS } from "./railway.js";
 import { DRESSED, STANDS, dress, herbOf, herbSprite, herbTexture, herbal, pondEdge, underSnow } from "./herbs.js";
@@ -109,7 +110,7 @@ export class World {
     this.app = new Application();
     await this.app.init({
       resizeTo: this.host,
-      background: "#101b14",
+      background: "#000",
       resolution: Math.min(devicePixelRatio, 2),
       autoDensity: true,
       antialias: false,
@@ -428,8 +429,14 @@ export class World {
     }
     // Drawing with a shader that is still being built would stop everything until it is.
     const rail = await railwayOn(name);
-    const bridges = (await (this.allBridges ??= fetch("/assets/searoutes").then(async (r) => (r.ok ? readBridges(await r.text()) : new Map()))
+    const bridges = (await (this.allBridges ??= fetch("/assets/searoutes", { cache: "no-store" }).then(async (r) => {
+      setClock(Date.parse(r.headers.get("date")));
+      return r.ok ? readBridges(await r.text()) : new Map();
+    })
       .catch(() => { this.allBridges = null; return new Map(); }))).get(name);
+    const tops = (await (this.allTops ??= fetch("/assets/ramparts", { cache: "no-store" })
+      .then(async (r) => r.ok ? readRamparts(await r.text()) : new Map())
+      .catch(() => { this.allTops = null; return new Map(); }))).get(name);
     await Promise.all([this.loadView(data), Promise.race([this.warmed, new Promise((done) => setTimeout(done, 6000))])]);
     if (this.mapToken !== token) return false;
     this.destroyNodes();
@@ -444,6 +451,7 @@ export class World {
     this.boats.boats.clear();
     this.setRailway(rail);
     this.bridges = bridges;
+    this.tops = tops;
     this.wild = this.pondEdge = null;
     if (DRESSED.has(name)) {
       this.pondEdge = pondEdge(data, this.water);
@@ -1459,7 +1467,8 @@ export class World {
       if (car && this.isCar(e)) { this.drawCar(e, car, now); continue; }
       const up = e.leap && !afloat ? lift(e, now) : 0;
       const x = px + manual.x, y = py + manual.y + (afloat ? Boats.lift(boat) : 0) - (car ? FLOOR : 0) - up;
-      let depth = entityDepth(py, e) + (up > 24 ? 100000 : 0); // over the roofs
+      const high = afloat || car ? 0 : raised(this.tops, position.X, position.Y);
+      let depth = entityDepth(py, e) + high + (up > 24 ? 100000 : 0); // over the roofs
       if (afloat && e.under) depth = UNDER + position.Y * 0.01;
       if (car) depth = carDepth(car) + (position.Y - car.y) * 0.1;
       if (e.kind === "item") depth = itemDepth(depth, { x: x + 24, y: y + 16 }, corpses);
@@ -1536,7 +1545,7 @@ export class World {
           this.nodes.set(key, shadow);
         }
         shadow.position.set(x + 24, y + up + 16);
-        shadow.zIndex = y + up + 31.5;
+        shadow.zIndex = y + up + high + 31.5;
         shadow.seen = this.tick;
       }
       this.sprite(
@@ -1737,7 +1746,7 @@ export class World {
       const offset = definition.offset || { x: 0, y: 0 };
       const sprite = this.sprite(`entity:spell:${objectID}`, definition.library, index,
         object.Location.X * 48 + offset.x, object.Location.Y * 32 + offset.y,
-        object.Location.Y * 32 + 32.05, this.objects, true);
+        object.Location.Y * 32 + raised(this.tops, object.Location.X, object.Location.Y) + 32.05, this.objects, true);
       if (sprite) {
         sprite.blendMode = definition.blend ? "add" : "normal";
         sprite.alpha = definition.blend ? 0.8 : 1;
@@ -1766,7 +1775,7 @@ export class World {
       // (Client/MirObjects/Effect.cs:23, 129-132), so a spell effect is additive. Drawn
       // normally the black background of an effect frame reads as a box over the ground.
       const sprite = this.sprite(`entity:effect:${effect.id}`, library, index, point.X * 48, point.Y * 32,
-        point.Y * 32 + (effect.behind ? -1 : 102), this.objects, true);
+        point.Y * 32 + raised(this.tops, point.X, point.Y) + (effect.behind ? -1 : 102), this.objects, true);
       if (sprite) sprite.blendMode = effect.blend ? "add" : "normal";
     }
     // Missiles fly from where they were fired to wherever their target is now
@@ -1792,7 +1801,7 @@ export class World {
       const index = missile.start + (step % missile.count) +
         missile.direction * (missile.skip + missile.count);
       const sprite = this.sprite(`entity:missile:${missile.id}`, missile.library, index,
-        x, y, y + 102, this.objects, true);
+        x, y, y + raised(this.tops, x / 48, y / 32) + 102, this.objects, true);
       if (sprite) sprite.blendMode = missile.blend ? "add" : "normal";
     }
     this.found = (this.found || []).filter((line) => now - line.started < 2200);

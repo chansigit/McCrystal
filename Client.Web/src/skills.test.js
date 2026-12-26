@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { castAim, castDirection, isAttack, castError, manaCost, skillModes, keyName, slotForKey, ALL_KEYS } from "./skills.js";
+import { Skills, castAim, castDirection, isAttack, castError, manaCost, skillModes, keyName, slotForKey, ALL_KEYS } from "./skills.js";
 
 const fireball = { Spell: 31, BaseCost: 5, LevelCost: 2, Level: 3, Range: 8 };
 const user = () => ({ ObjectID: 1, MP: 100, Location: { X: 10, Y: 10 }, Magics: [fireball] });
@@ -99,4 +99,14 @@ test("a teleport goes the nearest way on screen, where other spells take any sla
 });
 test("a teleport is aimed at the ground, not at the monster under the pointer", () => {
   assert.deepEqual(castAim(37, user(), monster(), { X: 5, Y: 6 }, monster()), { target: null, point: { X: 5, Y: 6 } });
+});
+
+test("a runner stops for a skill only when it can go, and a leaper not for one that needs the ground", () => {
+  const due = (skills, inAir) => Skills.prototype.due.call(skills, inAir), soon = performance.now() + 5000;
+  assert.equal(due({ queued: null, globalReadyAt: 0 }), false);
+  assert.equal(due({ queued: { spell: 31 }, globalReadyAt: 0 }), true);
+  assert.equal(due({ queued: { spell: 31 }, globalReadyAt: soon }), false, "still tired from the last cast");
+  assert.equal(due({ queued: { spell: 31 }, globalReadyAt: 0 }, true), true);
+  assert.equal(due({ queued: { spell: 37 }, globalReadyAt: 0 }, true), false, "瞬息移动 waits for the landing");
+  assert.equal(due({ pending: {}, queued: null, globalReadyAt: 0 }), true);
 });

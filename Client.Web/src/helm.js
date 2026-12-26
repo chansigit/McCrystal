@@ -8,7 +8,8 @@ export const bearingOf = (dx, dy) => Math.atan2(dx, -dy);
 const apart = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
 /// <summary>The wind at a time in ms: the bearing it blows towards, and its strength from 0 to 1. Everybody reckons
-/// it from the clock, so it is the same for all without anyone being told.</summary>
+/// it from the clock, so it is the same for all without anyone being told. The server does too (SeaWind.cs), and lets
+/// nobody go faster: change both together.</summary>
 export function windAt(time) {
   const m = time / 60000;
   return { bearing: Math.sin(m / 17) * 1.9 + Math.sin(m / 41 + 2) * 2.6 + Math.sin(m / 7 + 1) * 0.35,
@@ -18,8 +19,12 @@ export function windAt(time) {
 export function speedOn(bearing, wind) {
   return 1 - (1 - Math.cos(bearing - wind.bearing)) / 2 * 0.52 * wind.strength;
 }
-/// <summary>How long a stride in one of the eight directions takes, in ms. The server allows none shorter than on a dead run.</summary>
-export const strideTime = (direction, time = Date.now()) => {
+let ahead = 0;
+/// <summary>Sets the clock by the server's: nobody's own need be right.</summary>
+export function setClock(time) { if (Number.isFinite(time)) ahead = time - Date.now(); }
+export const seaTime = () => Date.now() + ahead;
+/// <summary>How long a stride in one of the eight directions takes, in ms.</summary>
+export const strideTime = (direction, time = seaTime()) => {
   const [dx, dy] = STEP[direction];
   return MOVE_INTERVAL / speedOn(bearingOf(dx, dy), windAt(time));
 };

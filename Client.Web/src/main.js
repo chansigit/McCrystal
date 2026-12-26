@@ -22,7 +22,7 @@ import {
   Shield,
 } from "lucide";
 import { weatherName } from "./weather.js";
-import { Helm, nearBridge, strideTime, windAt, windForce, windName } from "./helm.js";
+import { Helm, nearBridge, seaTime, strideTime, windAt, windForce, windName } from "./helm.js";
 import { World, directions, directionTo } from "./world.js";
 import { movementLength, beginMotion, resetMotion, MOVE_INTERVAL, blockedTurn } from "./movement.js";
 import { meleeTarget } from "./combat.js";
@@ -283,7 +283,7 @@ function showWind() {
   const afloat = state.inWorld && state.mapReady && !!state.user && world.afloat();
   $("sailing").hidden = !afloat;
   if (!afloat) return;
-  const wind = windAt(Date.now()), boat = world.boats.boats.get(state.user.ObjectID), turn = 180 / Math.PI;
+  const wind = windAt(seaTime()), boat = world.boats.boats.get(state.user.ObjectID), turn = 180 / Math.PI;
   $("wind-arrow").setAttribute("transform", `rotate(${(wind.bearing * turn).toFixed(1)})`);
   $("boat-arrow").setAttribute("transform", `rotate(${((boat?.bearing ?? 0) * turn).toFixed(1)})`);
   $("wind-name").textContent = `${windName(wind)} ${windForce(wind)} 级`;
@@ -300,7 +300,7 @@ const skills = new Skills(() => state.user, send, world, () => {
   // A button still held goes on walking or running once the cast is over.
   const walk = world.walkPointer;
   cancelAttack(); state.path = []; world.walkPointer = walk;
-}, (delay) => { state.nextMove = performance.now() + delay; state.nextAttack = state.nextMove; },
+}, (delay) => { state.nextMove = Math.max(performance.now() + delay, state.landing || 0); state.nextAttack = state.nextMove; },
   () => buffBar.superman());
 // 攻杀剑术, 刺杀剑术, 半月弯刀 and 烈火剑法. None of the four is a cast: they ride on the next
 // swing, which is why they were the only 1.76 skills with no way into this client at all.
@@ -729,7 +729,7 @@ function receive(type, p) {
     case "MapInformation":
       gameAudio.clearEffects();
       gameAudio.setMusic(p.Music);
-      if (type === "MapChanged" && state.user) { resetMotion(state.user, p.Location, p.Direction); updateHud(); }
+      if (type === "MapChanged" && state.user) { state.landing = 0; resetMotion(state.user, p.Location, p.Direction); updateHud(); }
       world.minimap.setInfo(p);
       // 165 of this pack's maps declare themselves dark, and a map set to Normal follows
       // the server's own clock instead (GameScene.cs:10589).
@@ -1033,7 +1033,7 @@ function receive(type, p) {
         // The same slide every other move uses, so the dash reads as travel rather than a
         // jump -- the server sends one packet per cell crossed.
         dash(state.user, p);
-        if (state.user.leap) { state.pending = false; state.nextMove = performance.now() + state.user.moveDuration; }
+        if (state.user.leap) { state.pending = false; state.nextMove = state.landing = performance.now() + state.user.moveDuration; }
         state.path = []; state.destination = null;
         world.runPointer = null;
         state.lastMovedAt = performance.now();
@@ -1769,6 +1769,11 @@ setInterval(() => {
   const interlocutor = world.entities.get(npc.objectID);
   world.selectedID = state.attackTarget;
   npc.checkRange(state.user, interlocutor);
+  if (state.inWorld && state.mapReady && !state.user.Dead && performance.now() < (state.landing || 0)) {
+    if (heldSkill) skills.repeat(heldSkill.slot);
+    if (skills.due(true)) skills.process();
+    return;
+  }
   if (
     !state.inWorld ||
     !state.mapReady ||
@@ -1779,7 +1784,13 @@ setInterval(() => {
     return;
   if (world.aboard()) { state.path = []; state.destination = null; return; }
   state.sprinting = false;
-  if (footwork.held && !state.trapped) { stepLightly(); return; }
+  if (footwork.held && !state.trapped) {
+    // A skill comes between two strides. One held down takes turns with them, or nobody would get anywhere.
+    if (heldSkill && !state.castLast) skills.repeat(heldSkill.slot);
+    state.castLast = skills.due();
+    if (state.castLast) skills.process(); else stepLightly();
+    return;
+  }
   let dx =
       Number(keys.has("arrowright")) -
       Number(keys.has("arrowleft")),

@@ -71,6 +71,7 @@ namespace Server.MirNetwork
         public bool HeroStorageSent;
         public Dictionary<long, DateTime> SentRankings = new Dictionary<long, DateTime>();
 
+        private const int MaxEarly = 20;
         private DateTime _dataCounterReset;
         private int _dataCounter;
         private FixedSizedQueue<Packet> _lastPackets;
@@ -305,8 +306,12 @@ namespace Server.MirNetwork
                     return;
             }
 
-            while (_retryList.Count > 0)
-                _receiveList.Enqueue(_retryList.Dequeue());
+            // What came too early waits its turn. No player is this far ahead, and all of it is gone through every time.
+            for (int kept = 0; _retryList.Count > 0; kept++)
+            {
+                Packet early = _retryList.Dequeue();
+                if (kept < MaxEarly) _receiveList.Enqueue(early);
+            }
 
             // A virtual connection has no keep-alive to miss.
             if (!IsVirtual && Envir.Time > TimeOutTime)
@@ -810,6 +815,32 @@ namespace Server.MirNetwork
             }
         }
 
+        /// <summary>The names of the last packets that came, for the log.</summary>
+        private string LastPackets() => string.Join(", ", _lastPackets.Select(p => ((ClientPacketIds)(p?.Index ?? 0)).ToString()));
+
+        /// <summary>Something this connection asked for went wrong: it is let go, and the world goes on without it.</summary>
+        public void Fail(Exception ex)
+        {
+            Envir.Report(ex, $"{Player?.Name ?? $"connection {SessionID}"}, disconnected; last packets: {LastPackets()}");
+            try { SendDisconnect(3); }
+            catch (Exception again)
+            {
+                Envir.Report(again, $"disconnecting {SessionID}");
+                Disconnecting = true;
+            }
+        }
+
+        /// <summary>Logs the player out, by force if it cannot be done in order.</summary>
+        private void StopPlayer(byte reason)
+        {
+            try { Player?.StopGame(reason); }
+            catch (Exception ex) when (Envir.Isolates(ex))
+            {
+                Envir.Report(ex, $"logging {Player.Name} out");
+                Player.Abandon();
+            }
+        }
+
         public void SoftDisconnect(byte reason)
         {
             Stage = GameStage.Disconnected;
@@ -817,8 +848,7 @@ namespace Server.MirNetwork
             
             lock (Envir.AccountLock)
             {
-                if (Player != null)
-                    Player.StopGame(reason);
+                StopPlayer(reason);
 
                 if (Account != null && Account.Connection == this)
                     Account.Connection = null;
@@ -839,8 +869,7 @@ namespace Server.MirNetwork
 
             lock (Envir.AccountLock)
             {
-                if (Player != null)
-                    Player.StopGame(reason);
+                StopPlayer(reason);
 
                 if (Account != null && Account.Connection == this)
                     Account.Connection = null;
@@ -1186,7 +1215,7 @@ namespace Server.MirNetwork
                     return;
                 }
 
-                Player.StopGame(23);
+                StopPlayer(23);
 
                 Stage = GameStage.Select;
                 Player = null;
@@ -1635,7 +1664,7 @@ namespace Server.MirNetwork
 
             if (actor.Dead) return;
 
-            if (!actor.Dead && (actor.ActionTime > Envir.Time || actor.SpellTime > Envir.Time))
+            if (!actor.Dead && ((actor.ActionTime > Envir.Time && !actor.CastsInAir(p.Spell)) || actor.SpellTime > Envir.Time))
                 _retryList.Enqueue(p);
             else
                 actor.BeginMagic(p.Spell, p.Direction, p.TargetID, p.Location, p.SpellTargetLock);

@@ -119,6 +119,21 @@ public static class MapStage
             }
         }
 
+        // Not in 1.76: the doors on top of Bichon's walls, through its towers and gatehouses.
+        var ramparts = Path.Combine(Server.ContentPacks.ContentPack.Current.EnvirPath, "Ramparts.txt");
+        foreach (var line in File.Exists(ramparts) ? File.ReadAllLines(ramparts) : Array.Empty<string>())
+        {
+            var p = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (p.Length != 6 || p[0] != "门" || !byFile.TryGetValue(p[1], out var map)) continue;
+            map.Movements.Add(new MovementInfo
+            {
+                MapIndex = map.Index,
+                Source = new System.Drawing.Point(int.Parse(p[2]), int.Parse(p[3])),
+                Destination = new System.Drawing.Point(int.Parse(p[4]), int.Parse(p[5])),
+            });
+            movements++;
+        }
+
         foreach (var start in starts)
         {
             if (!byFile.TryGetValue(start.File, out var info))

@@ -106,6 +106,9 @@ namespace Server.MirEnvir
 
         public static ConcurrentDictionary<string, MirConnectionLog> ConnectionLogs = new ConcurrentDictionary<string, MirConnectionLog>();
 
+        /// <summary>The time of day in ms since 1970, which others know too; a simulation has its own.</summary>
+        public long WallTime => Clock != null && Clock.IsVirtual ? Time : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
         public DateTime Now =>
             _startTime.AddMilliseconds(Time);
 
@@ -2266,7 +2269,9 @@ namespace Server.MirEnvir
                             {
                                 for (var i = Connections.Count - 1; i >= 0; i--)
                                 {
-                                    Connections[i].Process();
+                                    MirConnection connection = Connections[i];
+                                    try { connection.Process(); }
+                                    catch (Exception ex) when (Isolates(ex)) { connection.Fail(ex); }
                                 }
                             }
 
@@ -2337,8 +2342,7 @@ namespace Server.MirEnvir
                                 foreach (var pet in info.Pets)
                                 {
                                     if (pet.Node == null) continue; // an earlier one was the end of it
-                                    pet.Process();
-                                    pet.SetOperateTime();
+                                    Work(pet);
                                     processCount++;
                                 }
                                 info.Pets.Clear();
@@ -2358,8 +2362,7 @@ namespace Server.MirEnvir
                             var next = current.Next;
                             if (Time > current.Value.OperateTime)
                             {
-                                current.Value.Process();
-                                current.Value.SetOperateTime();
+                                Work(current.Value);
                             }
                             processCount++;
 
@@ -2377,11 +2380,18 @@ namespace Server.MirEnvir
                         }
 
                         for (var i = 0; i < MapList.Count; i++)
-                            MapList[i].Process();
+                        {
+                            try { MapList[i].Process(); }
+                            catch (Exception ex) when (Isolates(ex)) { Report(ex, $"map {MapList[i].Info.FileName}"); }
+                        }
 
-                        DragonSystem?.Process();
+                        try
+                        {
+                            DragonSystem?.Process();
 
-                        Process();
+                            Process();
+                        }
+                        catch (Exception ex) when (Isolates(ex)) { Report(ex, "the world"); }
 
                         if (Clock.IsVirtual)
                         {
@@ -2521,6 +2531,80 @@ namespace Server.MirEnvir
                 Thread.Sleep(1);
         }
 
+        /// <summary>
+        /// Whether what went wrong is only let go of the one it went wrong with. A simulation stops instead: it is
+        /// there to find such things, and a run that went on would not be the same as another.
+        /// </summary>
+        internal bool Isolates(Exception ex) => ex is not ThreadInterruptedException && !(Clock != null && Clock.IsVirtual);
+
+        private void Work(MapObject ob)
+        {
+            try
+            {
+                ob.Process();
+                ob.SetOperateTime();
+            }
+            catch (Exception ex) when (Isolates(ex)) { Fault(ob, ex); }
+        }
+
+        /// <summary>The most an object may fail before it is taken out of the world.</summary>
+        private const int MaxFaults = 5;
+
+        internal void Fault(MapObject ob, Exception ex)
+        {
+            if (ob is PlayerObject || ob is HeroObject)
+            {
+                PlayerObject player = ob as PlayerObject ?? ((HeroObject)ob).Owner;
+                if (player?.Connection != null)
+                {
+                    player.Connection.Fail(ex);
+                    return;
+                }
+            }
+
+            Report(ex, $"{ob.Race} {ob.Name}");
+            ob.OperateTime = Time + 1000;
+            // A merchant is worth more broken than gone.
+            if (++ob.Faults < MaxFaults || ob.Node == null || ob.Race is ObjectType.Merchant or ObjectType.Player or ObjectType.Hero) return;
+
+            try { Remove(ob); }
+            catch (Exception again) when (Isolates(again)) { Report(again, $"removing {ob.Race} {ob.Name}"); }
+        }
+
+        /// <summary>Takes an object out of the world without its dying.</summary>
+        internal void Remove(MapObject ob)
+        {
+            if (ob is MonsterObject monster)
+            {
+                monster.Master?.Pets.Remove(monster);
+                if (!monster.Dead) // the dead are not counted any more
+                {
+                    if (monster.Respawn != null) monster.Respawn.Count--;
+                    MonsterCount--;
+                    if (monster.CurrentMap != null) monster.CurrentMap.MonsterCount--;
+                }
+            }
+            ob.CurrentMap?.RemoveObject(ob);
+            ob.Despawn();
+        }
+
+        private readonly ConcurrentDictionary<string, (long Until, int Count)> reported = new();
+
+        /// <summary>Logs what went wrong, the same thing no more than once a minute.</summary>
+        internal void Report(Exception ex, string where)
+        {
+            string stack = ex.StackTrace ?? "", key = ex.GetType().Name + stack.Split('\n')[0];
+            bool tell = false;
+            int before = 0;
+            reported.AddOrUpdate(key, _ => { tell = true; return (Time + Settings.Minute, 0); }, (_, last) =>
+            {
+                tell = Time >= last.Until;
+                before = last.Count;
+                return tell ? (Time + Settings.Minute, 0) : (last.Until, last.Count + 1);
+            });
+            if (tell) MessageQueue.Enqueue($"[Error] {where}{(before > 0 ? $" ({before} more like it since)" : "")}: {ex}");
+        }
+
         // How long one round of the main loop takes when there is little to do.
         private const int LoopMilliseconds = 5;
         // How often the monsters are gone through, to see which of them have something to do.
@@ -2556,17 +2640,7 @@ namespace Server.MirEnvir
                         {
                             if (Info._current.Value.Master == null) //since we are running multithreaded, dont allow pets to be processed (unless you constantly move pets into their map appropriate thead)
                             {
-                                try
-                                {
-                                    Info._current.Value.Process();
-                                    Info._current.Value.SetOperateTime();
-                                }
-                                catch (Exception ex) when (ex is not ThreadInterruptedException)
-                                {
-                                    // One bad monster must not end the thread: the main loop waits for it.
-                                    Info._current.Value.OperateTime = Time + 1000;
-                                    MessageQueue.Enqueue(GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.ThreadLoopError), ex));
-                                }
+                                Work(Info._current.Value);
                             }
                             else Info.Pets.Add(Info._current.Value);
                         }
@@ -3619,6 +3693,9 @@ namespace Server.MirEnvir
 
         public void UpdateIPBlock(string ipAddress, TimeSpan value)
         {
+            // Everybody who plays in a browser comes from here: the gateway keeps each of them in check.
+            if (System.Net.IPAddress.TryParse(ipAddress, out var address) && System.Net.IPAddress.IsLoopback(address)) return;
+
             IPBlocks[ipAddress] = Now.Add(value);
         }
 
@@ -4005,7 +4082,7 @@ namespace Server.MirEnvir
             {
                 if (currentlog.AccountsMade.Count >= Settings.MaxNewAccountsPerIP)
                 {
-                    IPBlocks[c.IPAddress] = Now.AddHours(24);
+                    UpdateIPBlock(c.IPAddress, TimeSpan.FromHours(24));
                     c.Enqueue(new ServerPackets.NewAccount { Result = 0 });
                     return;
                 }
@@ -4332,7 +4409,7 @@ namespace Server.MirEnvir
             {
                 if (currentlog.CharactersMade.Count >= Settings.MaxNewCharactersPerIP)
                 {
-                    IPBlocks[c.IPAddress] = Now.AddHours(24);
+                    UpdateIPBlock(c.IPAddress, TimeSpan.FromHours(24));
                     c.Enqueue(new ServerPackets.NewCharacter { Result = 0 });
                     return;
                 }
