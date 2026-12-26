@@ -37,6 +37,12 @@ public static class Extras
         ("麝香", "鹿", 100), ("麝香", "狼", 100), ("麝香", "祖玛卫士", 80),
     };
 
+    private static readonly (string Name, string Tea, uint Price, (Stat, int)[] Does)[] Teas =
+    {
+        ("蒙顶", "蒙顶茶", 1500, new[] { (Stat.Accuracy, 2) }), ("阳羡", "阳羡茶", 1500, new[] { (Stat.Agility, 2) }),
+        ("仙茗", "瀑布仙茗", 1500, new[] { (Stat.SpellRecovery, 5) }), ("紫笋", "紫笋茶", 6000, new[] { (Stat.Accuracy, 2), (Stat.Agility, 2), (Stat.SpellRecovery, 4) }),
+    };
+
     public static void AddDrops(List<DropStage.Script> drops)
     {
         foreach (var (spice, monster, oneIn) in SpiceDrops)
@@ -136,26 +142,30 @@ public static class Extras
         Add(gall);
 
         var book = Server.MirEnvir.Herbs.Read(File.ReadLines(Path.Combine(envir, "Herbal.txt"))).ToDictionary(h => h.Name);
-        foreach (string line in File.ReadLines(Path.Combine(envir, "Herbs.txt")))
+        void AddField(bool heights)
         {
-            string[] p = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (p.Length != 7 || p[0].StartsWith(';') || items.Any(i => i.Name == p[0])) continue;
-            var herb = book[p[0]];
-            int rare = int.Parse(p[5]);
-            bool toxic = herb.Toxic >= Server.MirEnvir.Herbs.Poison.Poisonous;
-            var item = new ItemInfo
+            foreach (string line in File.ReadLines(Path.Combine(envir, "Herbs.txt")))
             {
-                Name = herb.Name, Shape = (short)(toxic ? 42 : Server.MirEnvir.Herbs.Shape), Effect = (byte)(rare == 3 ? 2 : 1),
-                Price = (uint)((rare == 1 ? 120 : rare == 2 ? 400 : 3000) * (toxic ? 1.5 : 1)),
-            };
-            var (stat, value) = (herb.Tastes + " ")[0] switch
-            {
-                '甘' => (Stat.HealthRecovery, 2), '辛' => (Stat.SpellRecovery, 2), '酸' => (Stat.MaxAC, 1), '苦' => (Stat.MaxMAC, 1), _ => (Stat.BagWeight, 8),
-            };
-            if (!toxic) item.Stats[stat] = rare == 1 ? value : value + 1;
-            if (!toxic && rare == 3) item.Stats["热温暖".Any(herb.Warmth.Contains) ? Stat.MaxDC : "寒凉冷".Any(herb.Warmth.Contains) ? Stat.MaxMC : Stat.MaxSC] = 3;
-            Add(item);
+                string[] p = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (p.Length != 7 || p[0].StartsWith(';') || p[3].Contains(',') || p[3] == "峰" != heights || items.Any(i => i.Name == p[0])) continue;
+                var herb = book[p[0]];
+                int rare = int.Parse(p[5]);
+                bool toxic = herb.Toxic >= Server.MirEnvir.Herbs.Poison.Poisonous;
+                var item = new ItemInfo
+                {
+                    Name = herb.Name, Shape = (short)(toxic ? 42 : Server.MirEnvir.Herbs.Shape), Effect = (byte)(rare == 3 ? 2 : 1),
+                    Price = (uint)((rare == 1 ? 120 : rare == 2 ? 400 : heights ? 6000 : 3000) * (toxic ? 1.5 : 1)),
+                };
+                var (stat, value) = (herb.Tastes + " ")[0] switch
+                {
+                    '甘' => (Stat.HealthRecovery, 2), '辛' => (Stat.SpellRecovery, 2), '酸' => (Stat.MaxAC, 1), '苦' => (Stat.MaxMAC, 1), _ => (Stat.BagWeight, 8),
+                };
+                if (!toxic) item.Stats[stat] = rare == 1 ? value : value + 1;
+                if (!toxic && rare == 3) item.Stats["热温暖".Any(herb.Warmth.Contains) ? Stat.MaxDC : "寒凉冷".Any(herb.Warmth.Contains) ? Stat.MaxMC : Stat.MaxSC] = heights ? 4 : 3;
+                Add(item);
+            }
         }
+        AddField(false);
 
         // Those that were made safe, and then the medicines (Envir/Medicines.txt), worth a little more than what is in them.
         foreach (var raw in items.Where(i => i.Type == ItemType.CraftingMaterial && i.Shape == Server.MirEnvir.Medicines.RawShape).ToList())
@@ -177,7 +187,7 @@ public static class Extras
 
         const string script = "Herbalist";
         scripts.Add(new NpcStage.Script(script + ".txt", string.Join("\n",
-            "[@MAIN]", "这谷里毒蛇多，好药也多，《本草》里有的，这儿多半都长。", "你采了来，我都收。", " ",
+            "[@MAIN]", "难得有人走到这么深的地方来。这谷里毒蛇多，好药也多，《本草》里有的，这儿多半都长。", "你采了来，我都收。", " ",
             "<炼药/@brew>", "<卖药材/@sell>", "<怎么采药/@how>", "<怎么炼药/@pot>", "<什么药长在哪里/@where>", "<离开/@exit>", "",
             "[@sell]", "拿来我看看成色。", " <返回/@main>", "",
             "[@how]", "走到药跟前点它一下，就动手挖。", "条子走到金色那一段再点一下，连根起出，能得两份；", "早了断根，晚了挖碎。挖的时候别走开，也别让蛇咬着。",
@@ -185,13 +195,27 @@ public static class Extras
             "[@pot]", "带毒的草，附子、半夏这些，先单独下炉炮制，去了毒才好用。", "没毒的，两味到四味一起下罐。凑对了就是一张方子，", "凑错了成药渣，不过贵重的那味我替你捞回来。",
             "火候跟烤肉一个道理：金色那一段起罐，能得两份。", "方子我记得几句口诀，药炉边上都写着，你自己悟。", "记住一条：半夏和附子不能同罐！", " <返回/@main>", "",
             "[@where]", "菖蒲、泽泻、香蒲离不开水，黄连、石斛长在崖脚，", "何首乌、五味子绕着大树，黄精、人参藏在深林子里。",
-            "人参要等起雾，天麻、石斛要等下雨，牡丹爱晴天，", "曼陀罗和钩吻夜里才看得见。", "越是稀罕的，边上越有蛇守着。蛇胆也是好东西，", "打死了蛇别忘了挖一挖。", " <返回/@main>", "",
+            "人参要等起雾，天麻、石斛要等下雨，牡丹爱晴天，", "曼陀罗和钩吻夜里才看得见。", "雪莲、冬虫夏草、灵芝，都在没有路的雪峰上，会轻功的才采得着。", "茶树不在这儿，在盟重、沃玛森林、封魔谷、苍月岛的角落里。", "采了鲜叶，到长明灶上文火慢焙，别添柴。", "越是稀罕的，边上越有蛇守着。蛇胆也是好东西，", "打死了蛇别忘了挖一挖。", " <返回/@main>", "",
             "[TYPES]", "16", "13", "")));
         npcs.Add(new NPCInfo
         {
             Index = npcs.Count + 1, FileName = script, Name = "白景琦", MapIndex = maps.Single(m => m.FileName == "2").Index,
-            Location = new System.Drawing.Point(504, 476), Image = 3, ShowOnBigMap = true, Rate = 100,
+            Location = new System.Drawing.Point(72, 294), Image = 3, ShowOnBigMap = true, Rate = 100,
         });
+        // Those of the heights came later than the medicines, and so do their numbers.
+        AddField(true);
+        // Teas: the leaves as they are picked, and what they are when they are roasted (Envir/Cooking.txt).
+        foreach (var (name, tea, price, does) in Teas)
+        {
+            Add(new ItemInfo { Name = Server.MirEnvir.Herbs.Fresh + name, Shape = 44, Effect = 1, Price = price / 3 });
+            var cup = new ItemInfo { Name = tea, Shape = 8, Durability = 10000, Price = price };
+            foreach (var (stat, much) in does) cup.Stats[stat] = much;
+            Add(cup);
+            cup.Type = ItemType.Potion;
+            cup.StackSize = 1;
+        }
+        // The way out to sea, on the beach that Tools/MapArt/valley.py lays in the south-west.
+        NpcStage.AddBoatman(scripts, npcs, "2", maps.Single(m => m.FileName == "2").Index, 37, 386, 28, 390);
     }
 
     /// <summary>The butchers sell wood, an axe and plain spices and tell how to roast; the grocers sell wood and axes.</summary>
@@ -254,6 +278,18 @@ public static class Extras
     }
 
     /// <summary>White deer among three of the herds of 比奇省. One that is killed comes back in two to four hours.</summary>
+    public static void AddCamp(List<MonsterInfo> monsters, List<MapInfo> maps, ref int respawns)
+    {
+        // The herbalist lives deep in the west of the valley, by the great pool, and two archers keep the snakes off. His hearth is in Envir/Hearths.txt.
+        var valley = maps.Single(m => m.FileName == "2");
+        foreach (var (x, y) in new[] { (69, 293), (75, 292) })
+            valley.Respawns.Add(new RespawnInfo
+            {
+                MonsterIndex = monsters.Single(m => m.Name == "弓箭守卫").Index, Location = new System.Drawing.Point(x, y), Count = 1,
+                Direction = 4, Delay = 1, RespawnIndex = ++respawns,
+            });
+    }
+
     public static void AddDeer(List<MonsterInfo> monsters, List<DropStage.Script> drops, List<MapInfo> maps, ref int respawns)
     {
         var deer = monsters.Single(m => m.Name == "鹿");

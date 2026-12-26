@@ -78,13 +78,19 @@ export function patch(x, y, salt, size = 9) {
   return (chance(i, j, salt) * (1 - a) + chance(i + 1, j, salt) * a) * (1 - b) + (chance(i, j + 1, salt) * (1 - a) + chance(i + 1, j + 1, salt) * a) * b;
 }
 
+/// <summary>The tiles that mark the snow on the heights (Tools/MapArt/valley.py): 2 for deep, 1 for thin. They are drawn as
+/// the earth they lie on, and drifts with ragged edges over it.</summary>
+export const snowTile = (index) => (index >= 4450 && index <= 4470 ? 2 : index >= 4550 && index <= 4554 ? 1 : 0);
+export const underSnow = (index, x, y) => (snowTile(index) ? 350 + Math.floor(chance(x, y, 9) * 5) : index);
+
 /// <summary>The maps whose ground gets wild flowers, grass and stones.</summary>
 export const DRESSED = new Set(["2"]);
-/// <summary>What dresses a cell, or null. kind: "wood", "grass", "bare", "shore" or "water".</summary>
+/// <summary>What dresses a cell, or null. kind: "wood", "grass", "bare", "shore", "beach" or "water".</summary>
 export function dressing(kind, x, y) {
   const dice = chance(x, y, 1);
   if (kind === "water") return dice < 0.1 ? "lotus" : null;
   if (kind === "shore") return dice < 0.3 ? "reed" : dice < 0.4 ? "stone" : dice < 0.55 ? "grass" : null;
+  if (kind === "beach") return dice < 0.12 ? "stone" : null;
   if (kind === "bare") return dice < 0.012 ? "stone" : dice < 0.035 ? "grass" : null;
   if (kind === "wood") return dice < 0.02 ? "fern" : dice < 0.07 ? "grass" : dice < 0.105 && patch(x, y, 5) > 0.55 ? "white" : null;
   const flower = ["white", "yellow", "violet"].find((_, i) => patch(x, y, 10 + i) > 0.68);
@@ -107,17 +113,44 @@ export function pondEdge(map, water) {
 /// <summary>What stands, so that one walks behind it; the rest lies in the ground.</summary>
 export const STANDS = new Set(["reed", "tall"]);
 
+/// <summary>The water that is sea, and no pond: wherever so many cells of it join up.</summary>
+export function openSea(map, water, least = 3000) {
+  const sea = new Uint8Array(map.width * map.height), seen = new Uint8Array(sea.length);
+  for (let start = 0; start < sea.length; start++) {
+    if (!water?.[start] || seen[start]) continue;
+    const found = [start];
+    seen[start] = 1;
+    for (let i = 0; i < found.length; i++) {
+      const x = found[i] % map.width, y = (found[i] - x) / map.width;
+      for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const next = (y + b) * map.width + x + a;
+        if (x + a < 0 || y + b < 0 || x + a >= map.width || y + b >= map.height || !water[next] || seen[next]) continue;
+        seen[next] = 1; found.push(next);
+      }
+    }
+    if (found.length >= least) for (const cell of found) sea[cell] = 1;
+  }
+  return sea;
+}
 /// <summary>Everything that dresses a map, for a scene index: map as map.js has it, water as sailing.js.</summary>
 export function* dress(map, water, free) {
   const tile = (x, y) => map.cells[(y & ~1) * map.width + (x & ~1)][1];
-  const wet = (x, y) => !!water?.[y * map.width + x];
+  const wet = (x, y) => !!water?.[y * map.width + x], sea = openSea(map, water), salt = (x, y) => !!sea[y * map.width + x];
   for (let y = 2; y < map.height - 2; y++) for (let x = 2; x < map.width - 2; x++) {
     let kind;
+    if (salt(x, y)) continue;
+    const snow = snowTile(tile(x, y));
+    if (snow && (snow === 2 || chance(x, y, 7) < 0.4)) {
+      const size = (snow === 2 ? 2.7 : 1.3) * (0.8 + chance(x, y, 4) * 0.4), px = x * 48 + 24 + (chance(x, y, 2) - 0.5) * 30, py = y * 32 + 16 + (chance(x, y, 3) - 0.5) * 20;
+      yield { key: `flora:${x},${y}`, plant: "snow", x: px, y: py + (FOOT - SIZE / 2) * size, size, flip: chance(x, y, 6) < 0.5,
+        bounds: { x: px - SIZE / 2 * size, y: py - SIZE / 2 * size, width: SIZE * size, height: SIZE * size } };
+    }
+    if (snow) continue;
     if (wet(x, y)) {
       if (![[-1, 0], [1, 0], [0, -1], [0, 1]].every(([a, b]) => wet(x + a, y + b))) continue;
       kind = "water";
     } else if (!free(x, y)) continue;
-    else if ([[-1, 0], [1, 0], [0, -1], [0, 1]].some(([a, b]) => wet(x + a, y + b))) kind = "shore";
+    else if ([[-1, 0], [1, 0], [0, -1], [0, 1]].some(([a, b]) => wet(x + a, y + b))) kind = [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([a, b]) => salt(x + a, y + b)) ? "beach" : "shore";
     else {
       const index = tile(x, y);
       kind = index >= 1450 && index < 1476 ? "wood" : index >= 950 && index < 974 ? "grass" : index < 350 || index >= 900 && index < 924 || index >= 2050 && index < 2074 ? "bare" : null;

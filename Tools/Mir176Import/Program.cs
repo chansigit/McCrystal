@@ -83,6 +83,7 @@ public static class Program
         Extras.AddTailoring(npcs.Scripts, items.Items);
         Extras.AddDrops(drops.Files);
         Extras.AddDeer(monsters.Monsters, drops.Files, maps.Maps, ref respawns);
+        Extras.AddCamp(monsters.Monsters, maps.Maps, ref respawns);
         int errors = magics.Errors + items.Errors + maps.Errors + npcs.Errors
             + monsters.Errors + drops.Errors + spawns.Errors + recipes.Errors + conquests.Errors;
 

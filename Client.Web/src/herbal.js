@@ -5,15 +5,15 @@ import { herbal, loadHerbal, picture, readFinds } from "./herbs.js";
 
 export const BOOK_KEY = "herbal:";
 const GROWING = "正在长的";
-const WHERE = { 林: "深草树林里", 草: "草坡上", 荒: "沙土荒滩", 水: "水边", 崖: "山崖脚下", 树: "大树底下", 野: "野外" };
-const WHEN = { 常: "随时都有", 雨: "下雨时才长", 雾: "起雾时才长", 晴: "晴天才长", 夜: "夜里才看得见" };
-const MAPS = { 0: "比奇省", 2: "毒蛇山谷" }; // those of Envir/Herbs.txt
+const WHERE = { 林: "深草树林里", 草: "草坡上", 荒: "沙土荒滩", 水: "水边", 崖: "山崖脚下", 树: "大树底下", 峰: "没有路的雪峰上，要用轻功", 野: "野外" };
+const WHEN = { 常: "随时都有", 雨: "下雨时才长", 雾: "起雾时才长", 晴: "晴天才长", 夜: "夜里才看得见", 露: "下雨下雪不能采，起雾多得一份" };
+const MAPS = { 0: "比奇省", 1: "沃玛森林", 2: "毒蛇山谷", 3: "盟重", 4: "封魔谷", 5: "苍月岛" }; // those of Envir/Herbs.txt
 const RARE = ["", "常见", "少见", "珍稀"];
 
 /// <summary>The words about one herb: what the book has, and where it grows for those that do.</summary>
 export function herbLines(herb, field, mapName = (map) => MAPS[map] || map) {
   const lines = [[herb.kind, herb.warmth && `性${herb.warmth}`, herb.tastes && `味${[...herb.tastes].join("、")}`, herb.poison || "无毒"].filter(Boolean).join(" · ")];
-  if (field) lines.push(`${RARE[field.rare]} · ${field.maps.map(mapName).join("、")}，${WHERE[field.where]} · ${WHEN[field.when]}`);
+  if (field) lines.push(`${RARE[field.rare]} · ${field.maps.map(mapName).join("、")}，${WHERE[field.where] || `茶园在 ${field.where.split(",").slice(0, 2).join(", ")} 一带`} · ${WHEN[field.when]}`);
   return lines;
 }
 
@@ -45,7 +45,7 @@ export class HerbalPanel {
     const kinds = [GROWING, ...new Set(list.map((herb) => herb.kind))];
     const of = (kind) => list.filter((herb) => (kind === GROWING ? field.has(herb.name) : herb.kind === kind));
     const growing = of(GROWING);
-    this.part("[data-count]").textContent = `已录 ${growing.filter((herb) => found.has(herb.number)).length} / ${growing.length} 味 · 草部全书 ${list.length} 味`;
+    this.part("[data-count]").textContent = `已录 ${growing.filter((herb) => found.has(herb.number)).length} / ${growing.length} 味 · 全书 ${list.length} 味`;
     this.part("[data-kinds]").replaceChildren(...kinds.map((kind) => {
       const button = document.createElement("button");
       button.type = "button"; button.textContent = kind;

@@ -5,12 +5,12 @@ import { qualityOf } from "./item-icon.js";
 
 export const MEAL_BUFF = 208;
 /// <summary>The minutes the best of each dish lasts, as in the pack's Envir/Cooking.txt.</summary>
-export const MINUTES = { 烤鸡肉: 10, 烤肉: 20, 烤白鹿肉: 30 };
+export const MINUTES = { 烤鸡肉: 10, 烤肉: 20, 烤白鹿肉: 30, 蒙顶茶: 30, 阳羡茶: 30, 瀑布仙茗: 30, 紫笋茶: 40 };
 /// <summary>What a meal of some quality is worth of the best one: CookBook.Share.</summary>
 export const share = (best, quality) => (best > 0 ? Math.max(1, Math.floor(best * quality + 0.5)) : 0);
 
 // Regeneration is multiplied by a tenth for every point.
-const GAINS = [["HealthRecovery", "回血", 10, "%"], ["SpellRecovery", "回蓝", 10, "%"], ["BagWeight", "负重"], ["MaxDC", "攻击上限"],
+const GAINS = [["HealthRecovery", "回血", 10, "%"], ["SpellRecovery", "回蓝", 10, "%"], ["Accuracy", "准确"], ["Agility", "敏捷"], ["BagWeight", "负重"], ["MaxDC", "攻击上限"],
   ["MaxMC", "魔法上限"], ["MaxSC", "道术上限"], ["MaxAC", "防御上限"], ["MaxMAC", "魔御上限"]];
 /// <summary>What some stats of a meal or a spice do, in words.</summary>
 export const gains = (stats) => GAINS.filter(([stat]) => stats?.[stat])
@@ -25,6 +25,12 @@ export function mealLines(item, info) {
   const quality = qualityOf(item), all = { ...item.AddedStats };
   for (const [stat, best] of Object.entries(info.Stats || {})) all[stat] = (all[stat] || 0) + share(best, quality);
   return [...gains(all), `饱腹 ${share(MINUTES[info.Name] || 1, quality)} 分钟`];
+}
+
+/// <summary>What a cup of tea would do.</summary>
+export function teaLines(item, info) {
+  const quality = qualityOf(item);
+  return [...gains(Object.fromEntries(Object.entries(info.Stats || {}).map(([stat, best]) => [stat, share(best, quality)]))), `持续 ${share(MINUTES[info.Name] || 1, quality)} 分钟`];
 }
 
 /// <summary>What the panel shows of a meal, or of an empty stomach.</summary>

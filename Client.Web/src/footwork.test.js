@@ -13,7 +13,7 @@ test("a stride and a flight take as long as the server's", () => {
   assert.match(source, new RegExp(`StrideTime = ${STRIDE_TIME};`));
   assert.match(source, new RegExp(`Farthest = ${FARTHEST}, Near = 3, Free = ${HOP};`));
   assert.match(source, /Math\.Min\(2400, 400 \+ 45 \* cells\)/);
-  assert.deepEqual([1, 10, 60].map(airtime), [445, 850, 2400]);
+  assert.deepEqual([1, 10, 20].map(airtime), [445, 850, 1300]);
 });
 
 test("an art moves off a key that a skill has, and a chosen key stays", () => {

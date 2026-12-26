@@ -10,4 +10,4 @@ out = Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 for path in sorted(Path(sys.argv[1]).glob("*.png")):
     picture = Image.open(path).convert("RGBA")
-    picture.save(out / f"{path.stem if path.stem[:2] in ('d-', 'm-') else 'p-' + number[path.stem[2:]] if path.stem.startswith('p-') else number.get(path.stem, 'gall')}.webp", quality=88, method=6)
+    picture.save(out / f"{path.stem if path.stem[:2] in ('d-', 'm-') else path.stem[:2] + number[path.stem[2:]] if path.stem[:2] in ('p-', 't-', 'c-') else number.get(path.stem, 'gall')}.webp", quality=88, method=6)

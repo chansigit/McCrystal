@@ -60,6 +60,17 @@ def after(text, heading, most):
     return out[:most * 2]
 
 
+HEIGHTS = (                                                     # not in those volumes, in our own words; and the teas, after 陆羽《茶经》
+    "雪莲|峰上|温|甘苦||草部没有这一味，清代《本草纲目拾遗》才收。长在高山雪线边上，白苞裹着紫心，开在雪里像一朵莲。",
+    "冬虫夏草|峰上|平|甘||草部没有这一味，清代《本草纲目拾遗》才收。冬天是虫，夏天从虫头上长出一根草来。",
+    "灵芝|峰上|平|苦||《本草纲目》收在菜部，叫芝。伞盖赤红发亮，像上过漆，古人当它是仙草。",
+    "蒙顶|茶|寒|甘苦||《茶经·八之出》：剑南雅州百丈山、名山产茶。蒙顶就在名山。",
+    "阳羡|茶|寒|甘苦||《茶经·八之出》：常州义兴县，生君山悬脚岭北峰下。义兴古称阳羡。",
+    "仙茗|茶|寒|甘苦||《茶经·八之出》：越州余姚县，生瀑布泉岭，曰仙茗，大者殊异。",
+    "紫笋|茶|寒|甘苦||《茶经·八之出》：湖州生长城县顾渚山谷。《一之源》：紫者上，绿者次；笋者上，牙者次。",
+)
+
+
 def main():
     seen, n = set(), 0
     print("; 《本草纲目》草部的药名、性味和产地，由 Tools/Herbal/read.py 从维基文库的点校本整理（CC BY-SA）。")
@@ -78,6 +89,9 @@ def main():
             poison = next((p for p in ("大毒", "小毒", "无毒", "有毒") if p in nature), "")
             says = after(text, "集解", 44) or re.sub(r"【[^】]*】|（[^）]*）|^.{1,4}曰：", "", text)[:60]
             print("|".join((str(n), name, kind, warmth, tastes, "" if poison == "无毒" else poison, says.replace("|", ""))))
+    for line in HEIGHTS:
+        n += 1
+        print(f"{n}|{line}")
     print(n, "herbs", file=sys.stderr)
 
 

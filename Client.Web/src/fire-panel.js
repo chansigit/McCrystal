@@ -4,7 +4,7 @@
 import { createIcons, X } from "lucide";
 import { MEAT } from "./roast.js";
 import { duration } from "./buffs.js";
-import { foodGrade, isSpice, isWood, itemIcon, qualityOf } from "./item-icon.js";
+import { foodGrade, isLeaf, isSpice, isWood, itemIcon, qualityOf } from "./item-icon.js";
 import { attachTip } from "./item-tip.js";
 
 /// <summary>How near the cook has to be: Campfire.Reach.</summary>
@@ -88,12 +88,15 @@ export class FirePanel {
   render() {
     if (!this.open) return;
     const bag = this.getUser()?.Inventory, hearth = !!this.getFire(this.id)?.definition.hearth;
-    const meats = bagFor(bag, this.getInfo, (info) => info.Type === MEAT).sort((a, b) => qualityOf(b.item) - qualityOf(a.item));
+    const meats = bagFor(bag, this.getInfo, (info) => info.Type === MEAT || isLeaf(info)).sort((a, b) => qualityOf(b.item) - qualityOf(a.item));
     const spices = hearth ? bagFor(bag, this.getInfo, isSpice).sort((a, b) => b.info.Effect - a.info.Effect) : [];
     if (!meats.some(({ item }) => item.UniqueID === this.meat)) this.meat = meats[0]?.item.UniqueID ?? null;
     if (!spices.some(({ item }) => item.UniqueID === this.spice)) this.spice = null;
-    this.fill("[data-meats]", meats, "背包里没有生肉", ({ item }) => item.UniqueID === this.meat, ({ item }) => { this.meat = item.UniqueID; });
-    this.fill("[data-spices]", spices, "没有香料，屠夫那里有卖", ({ item }) => item.UniqueID === this.spice,
+    const tea = isLeaf(meats.find(({ item }) => item.UniqueID === this.meat)?.info);
+    if (tea) { this.spice = null; spices.length = 0; }
+    this.part("[data-start]").textContent = tea ? "焙茶" : "开烤";
+    this.fill("[data-meats]", meats, "背包里没有生肉，也没有鲜茶叶", ({ item }) => item.UniqueID === this.meat, ({ item }) => { this.meat = item.UniqueID; });
+    this.fill("[data-spices]", spices, tea ? "焙茶不放香料，火越文越好" : "没有香料，屠夫那里有卖", ({ item }) => item.UniqueID === this.spice,
       ({ item }) => { this.spice = this.spice === item.UniqueID ? null : item.UniqueID; });
     this.fill("[data-woods]", bagFor(bag, this.getInfo, isWood), "没有木柴，屠夫和杂货铺有卖", () => false, ({ slot }) => this.ask("FEED", slot));
     this.tick();

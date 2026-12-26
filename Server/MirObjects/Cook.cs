@@ -20,7 +20,7 @@ namespace Server.MirObjects
         /// </summary>
         public const string Call = "[@FIRE";
         /// <summary>The Shape of firewood among scrolls, of a meal among potions and of a spice among materials.</summary>
-        public const int FirewoodShape = 30, MealShape = 6, SpiceShape = 40;
+        public const int FirewoodShape = 30, MealShape = 6, SpiceShape = 40, TeaShape = 8;
         /// <summary>What a full stomach lasts: twenty ordinary pieces of roast meat.</summary>
         public const int Full = 200 * 60 * 1000;
 
@@ -36,6 +36,11 @@ namespace Server.MirObjects
         public Cook(PlayerObject player) => this.player = player;
 
         public bool Busy => dish != null;
+        /// <summary>What is on the fire, in a word: tea is roasted as meat is, but over a gentle fire and without spice.</summary>
+        private string What => Tea ? "茶" : "肉";
+        private bool Tea => dish?.Meal.Shape == TeaShape;
+        /// <summary>The part of its quality tea keeps over a fire: 《茶经》 warns of leaping flames, so a hearth with no wood on it is best.</summary>
+        public static double Gentle(double heat) => Math.Clamp(1.36 - 0.6 * heat, 0.7, 1);
 
         public static bool IsWood(ItemInfo info) => info.Type == ItemType.Scroll && info.Shape == FirewoodShape;
         public static bool IsSpice(ItemInfo info) => info.Type == ItemType.CraftingMaterial && info.Shape is SpiceShape or Herbs.Shape;
@@ -146,6 +151,7 @@ namespace Server.MirObjects
         private void Start(Campfire fire, UserItem item, UserItem with)
         {
             if (Envir.CookBook.For(item.Info) is not { } wanted) { Say("这个不能烤。"); return; }
+            if (with != null && wanted.Meal.Shape == TeaShape) { Say("焙茶不放香料。"); return; }
             if (with != null && !IsSpice(with.Info)) return;
             if (with != null && !fire.Hearth) { Say("野外的火堆放不了香料，要到屠夫的长明灶上。"); return; }
             dish = wanted;
@@ -154,8 +160,8 @@ namespace Server.MirObjects
             spice = with?.UniqueID ?? 0;
             since = Envir.Time;
             seconds = dish.Seconds + Envir.Random.Next(5) - 2;
-            player.Enqueue(new S.SetTimer { Key = TimerKey, Seconds = seconds });
-            Say($"{item.Info.FriendlyName}架到了火上，看准火候起锅。");
+            player.Enqueue(new S.SetTimer { Key = TimerKey, Type = (byte)(Tea ? 1 : 0), Seconds = seconds });
+            Say(Tea ? $"{item.Info.FriendlyName}下了锅，文火慢慢焙。" : $"{item.Info.FriendlyName}架到了火上，看准火候起锅。");
         }
 
         public void Process()
@@ -163,8 +169,8 @@ namespace Server.MirObjects
             if (!Busy) return;
             if (player.Dead || over.Out || over.CurrentMap != player.CurrentMap
                 || !Functions.InRange(over.CurrentLocation, player.CurrentLocation, Campfire.Reach))
-                Stop(over.Out ? "火灭了，肉还没烤好。" : "你离开了火堆，肉没有烤成。");
-            else if (Find(meat) < 0 || spice != 0 && Find(spice) < 0) Stop("肉或香料不见了，没有烤成。");
+                Stop(over.Out ? $"火灭了，{What}还没好。" : $"你离开了火堆，{What}没有做成。");
+            else if (Find(meat) < 0 || spice != 0 && Find(spice) < 0) Stop("东西不见了，没有做成。");
             else if (CookBook.At(Envir.Time - since, seconds) == CookBook.Doneness.Burnt) Char();
         }
 
@@ -172,7 +178,7 @@ namespace Server.MirObjects
         {
             Spend(Find(meat), 1);
             if (spice != 0) Spend(Find(spice), 1);
-            Stop("糟了，肉烤糊了，只能扔掉！");
+            Stop($"糟了，{What}{(Tea ? "焙焦" : "烤糊")}了，只能扔掉！");
         }
 
         private void TakeOff()
@@ -180,22 +186,22 @@ namespace Server.MirObjects
             int slot = Find(meat), herb = spice == 0 ? -1 : Find(spice);
             CookBook.Doneness done = CookBook.At(Envir.Time - since, seconds);
             if (slot < 0 || spice != 0 && herb < 0) { Stop("肉或香料不见了，没有烤成。"); return; }
-            if (done == CookBook.Doneness.Raw) { Stop("还是生的，得重新烤。"); return; }
+            if (done == CookBook.Doneness.Raw) { Stop(Tea ? "叶子还是湿的，得重新焙。" : "还是生的，得重新烤。"); return; }
             if (done == CookBook.Doneness.Burnt) { Char(); return; }
 
             UserItem raw = player.Info.Inventory[slot];
             ItemInfo with = herb < 0 ? null : player.Info.Inventory[herb].Info;
             bool perfect = done == CookBook.Doneness.Perfect;
-            double quality = CookBook.Finish(CookBook.Quality(raw), over.Heat, perfect, with?.Effect ?? 0, Envir.Random.Next(1001) / 1000.0);
+            double quality = CookBook.Finish(CookBook.Quality(raw), Tea ? Gentle(over.Heat) : over.Heat, perfect, with?.Effect ?? 0, Envir.Random.Next(1001) / 1000.0);
             UserItem cooked = Envir.CreateFreshItem(dish.Meal);
             cooked.CurrentDura = (ushort)(cooked.MaxDura * quality);
             if (with != null) Season(cooked, with);
             // The last piece of a stack makes the room itself.
-            if (raw.Count > 1 && !player.CanGainItem(cooked)) { Stop("背包满了，烤好的肉没处放。"); return; }
+            if (raw.Count > 1 && !player.CanGainItem(cooked)) { Stop($"背包满了，做好的{What}没处放。"); return; }
             Spend(slot, 1);
             if (herb >= 0) Spend(herb, 1);
             player.GainItem(cooked);
-            Stop($"{(perfect ? "火候正好！" : "烤熟了，火候差一点。")}你得到了{(with == null ? "" : with.FriendlyName + "味的")}{cooked.Info.FriendlyName}，品质 {quality * 10:0.0}。");
+            Stop($"{(perfect ? "火候正好！" : Tea ? "焙干了，火候差一点。" : "烤熟了，火候差一点。")}你得到了{(with == null ? "" : with.FriendlyName + "味的")}{cooked.Info.FriendlyName}，品质 {quality * 10:0.0}。");
         }
 
         /// <summary>A spice makes more of what the meat does, and has something of its own.</summary>
@@ -244,6 +250,24 @@ namespace Server.MirObjects
                 before.FlagForRemoval = false;
             }
             player.AddBuff(BuffType.WonderDrug, player, (int)Math.Min(Full, left + lasts), stats, true, false, values.ToArray());
+            return true;
+        }
+
+        /// <summary>Drinks a tea; false when the last cup is still at its height. Another tea takes the place of it.</summary>
+        public bool Drink(UserItem item)
+        {
+            double quality = CookBook.Quality(item);
+            int lasts = (int)Math.Max(Settings.Minute, Envir.CookBook.Minutes(item.Info) * quality * Settings.Minute);
+            var stats = new Stats();
+            foreach (var (stat, best) in item.Info.Stats.Values) stats[stat] = CookBook.Share(best, quality);
+            if (player.HasBuff(BuffType.General, out Buff before) && !before.FlagForRemoval)
+            {
+                if (before.Values is { Length: > 0 } was && was[0] == item.Info.Index && before.ExpireTime > lasts / 2) { Say("茶劲正足，过一会儿再喝。"); return false; }
+                before.Stats = stats;
+                before.ExpireTime = lasts;
+            }
+            player.AddBuff(BuffType.General, player, lasts, stats, true, false, item.Info.Index, (int)Math.Round(quality * 100));
+            Say($"一碗{item.Info.FriendlyName}下去，神清气爽。");
             return true;
         }
 
