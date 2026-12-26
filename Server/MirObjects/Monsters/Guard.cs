@@ -78,7 +78,7 @@ namespace Server.MirObjects.Monsters
 
             int damage = GetAttackPower(Stats[Stat.MinDC], Stats[Stat.MaxDC]);
 
-            if (Target.Race != ObjectType.Player) damage = int.MaxValue;
+            if (Target.Race != ObjectType.Player && !(Settings.GuardsStrikePets && Target.Master != null)) damage = int.MaxValue;
 
             if (damage == 0) return;
 

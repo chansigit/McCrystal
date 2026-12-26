@@ -19,7 +19,7 @@ from collections import deque
 import numpy as np
 
 HEAD, SIZE = 52, 12
-STONE = 2440, 2700  # the pieces of the walls, towers and ramps among the objects
+STONE = (2440, 2700), (2950, 2965)  # the pieces of the walls, towers and ramps among the objects
 # Columns from, to; the inner edge of the lane: row = slope * column + offset. It is three cells deep.
 LANES = [(238, 278, -1, 493), (289, 352, -1, 493), (356, 397, 1, -214), (407, 452, 1, -214),
          (236, 279, 1, 26), (289, 332, 1, 26), (340, 378, -1, 697), (389, 454, -1, 697)]
@@ -70,7 +70,7 @@ def main(original, changed, listing):
 
     # The picture of the wall that covers a cell stands on the next row down that has a piece of it.
     front = (cells[..., 4].astype(int) | cells[..., 5].astype(int) << 8) & 0x7fff
-    stone = (front >= STONE[0]) & (front <= STONE[1]) & (cells[..., 10] == 0)
+    stone = np.logical_or.reduce([(front >= a) & (front <= b) for a, b in STONE]) & (cells[..., 10] == 0)
     piece = lambda x, y: next((z for z in range(y, y + 30) if stone[x, z]), y)
     foot = {(x, y): max(piece(x + i, y) for i in (-1, 0, 1)) for x, y in high}   # people are wider than a cell
     walls = {n for c in high for n in around(c)} - high - feet
