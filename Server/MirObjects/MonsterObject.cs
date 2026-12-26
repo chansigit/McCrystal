@@ -749,11 +749,14 @@ namespace Server.MirObjects
             base.Spawned();
         }
 
+        /// <summary>What this monster has before its level and its buffs.</summary>
+        protected virtual Stats BaseStats => Info.Stats;
+
         protected virtual void RefreshBase()
         {
             Stats.Clear();
 
-            Stats.Add(Info.Stats);
+            Stats.Add(BaseStats);
             ApplyMonsterTypeBonuses();
 
             MoveSpeed = Info.MoveSpeed;

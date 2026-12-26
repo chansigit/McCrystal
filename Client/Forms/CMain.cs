@@ -28,7 +28,6 @@ namespace Client
         private static long _fpsTime;
         private static int _fps;
         private static long _cleanTime;
-        private static long _drawTime;
         public static int FPS;
         public static int DPS;
         public static int DPSCounter;
@@ -46,9 +45,6 @@ namespace Client
         // Input state tracking
         private MouseState _previousMouseState;
         private KeyboardState _previousKeyboardState;
-        private bool _mouseWasPressed;
-        private static long _lastClickTime;
-        private static MouseButtons _lastClickButton;
 
         // DPI for font scaling (default 96)
         public static float DpiX = 96f;

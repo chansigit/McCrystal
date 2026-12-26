@@ -1,12 +1,13 @@
 import { MEAT } from "./roast.js";
-import { herbal, picture } from "./herbs.js";
+import { herbal } from "./herbs.js";
 
-// What 1.76 has no picture of (Tools/FoodArt/food.py). Everything else has its number in Items.Lib.
+// What 1.76 has no picture of is drawn by Tools/IconArt. Everything else has its number in Items.Lib.
+export const icon = (name) => `icons/${name}.webp`;
 const FOOD = {
   烤鸡肉: "chicken", 烤肉: "meat", 白鹿肉: "white-deer-raw", 烤白鹿肉: "white-deer", 硬木: "hardwood", 果木: "fruitwood",
   粗盐: "salt", 辣椒: "chili", 薄荷: "mint", 花椒: "pepper", 孜然: "cumin", 藏红花: "saffron", 灵芝粉: "lingzhi", 麝香: "musk", 钩: "hook", 钉耙: "rake",
 };
-// What the herbalist's stove makes (Tools/HerbArt): medicines by their number in Envir/Medicines.txt, treated herbs by the herb's.
+// What the herbalist's stove makes: medicines by their number in Envir/Medicines.txt, treated herbs by the herb's.
 const BREWS = ["桔梗汤", "忍冬汤", "芍药甘草汤", "佛手散", "泻心汤", "藿香半夏汤", "牵牛大黄散", "麻黄附子甘草汤", "参附汤", "菖蒲丹参饮", "石斛黄精饮", "蛇胆菊花饮", "麻沸散"];
 const TREATED = { 制附子: 285, 制半夏: 294, 制曼陀罗花: 302, 制牵牛子: 329, 制钩吻: 316 };
 /// <summary>The teas by their bush's number in the book: the leaves as picked, and what they are roasted to.</summary>
@@ -19,11 +20,11 @@ export const isHerb = (info) => info?.Type === 16 && (info.Shape === 41 || info.
 /// <summary>Whether it is a poisonous herb that has not been treated, or one that has.</summary>
 export const isRaw = (info) => info?.Type === 16 && info.Shape === 42;
 export const isTreated = (info) => info?.Type === 16 && info.Shape === 43;
-export const itemIcon = (info) => info.Name === "蛇胆" ? picture("gall")
-  : info.Type === 13 && BREWS.includes(info.Name) ? picture(`m-${BREWS.indexOf(info.Name) + 1}`)
-  : Object.hasOwn(TEAS, info.Name) ? picture(TEAS[info.Name])
-  : Object.hasOwn(TREATED, info.Name) ? picture(`p-${TREATED[info.Name]}`)
-  : isHerb(info) && herbal.byName.has(info.Name) ? picture(herbal.byName.get(info.Name).number) : Object.hasOwn(FOOD, info.Name) ? `food/${FOOD[info.Name]}.webp` : `/assets/frame?library=Items&index=${info.Image}`;
+export const itemIcon = (info) => info.Name === "蛇胆" ? icon("gall")
+  : info.Type === 13 && BREWS.includes(info.Name) ? icon(`m-${BREWS.indexOf(info.Name) + 1}`)
+  : Object.hasOwn(TEAS, info.Name) ? icon(TEAS[info.Name])
+  : Object.hasOwn(TREATED, info.Name) ? icon(`p-${TREATED[info.Name]}`)
+  : isHerb(info) && herbal.byName.has(info.Name) ? icon(herbal.byName.get(info.Name).number) : Object.hasOwn(FOOD, info.Name) ? icon(FOOD[info.Name]) : `/assets/frame?library=Items&index=${info.Image}`;
 
 export const GRADES = { poor: "下等", fair: "中等", good: "上等", best: "极品" };
 /// <summary>Whether it is roast meat: a potion of Shape 6 (Server/MirObjects/Cook.cs).</summary>

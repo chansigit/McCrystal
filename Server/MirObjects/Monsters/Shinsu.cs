@@ -10,6 +10,10 @@ namespace Server.MirObjects.Monsters
         public bool Summoned;
         public long ModeTime;
 
+        /// <summary>The second body is a monster of its own in the database, named as the first with a 1 after it (神兽, 神兽1).</summary>
+        private readonly MonsterInfo roused;
+        protected override Stats BaseStats => Mode && roused != null ? roused.Stats : base.BaseStats;
+
         protected override bool CanAttack
         {
             get
@@ -21,6 +25,18 @@ namespace Server.MirObjects.Monsters
         protected internal Shinsu(MonsterInfo info) : base(info)
         {
             ActionTime = Envir.Time + 1000;
+            roused = Envir.GetMonsterInfo(info.Name + "1");
+        }
+
+        /// <summary>Takes the other body and what it is capable of, as hurt as before.</summary>
+        internal void Change(bool mode)
+        {
+            Mode = mode;
+            if (roused == null) return;
+
+            double left = Stats[Stat.HP] > 0 ? HP / (double)Stats[Stat.HP] : 1;
+            RefreshAll();
+            SetHP(Math.Max(1, (int)Math.Round(left * Stats[Stat.HP])));
         }
 
         protected override void ProcessAI()
@@ -31,13 +47,13 @@ namespace Server.MirObjects.Monsters
 
                 if (!Mode && Envir.Time < ModeTime)
                 {
-                    Mode = true;
+                    Change(true);
                     Broadcast(new S.ObjectShow { ObjectID = ObjectID });
                     ActionTime = Envir.Time + 1000;
                 }
                 else if (Mode && Envir.Time > ModeTime)
                 {
-                    Mode = false;
+                    Change(false);
                     Broadcast(new S.ObjectHide { ObjectID = ObjectID });
                     ActionTime = Envir.Time + 1000;
                 }

@@ -47,7 +47,9 @@ var tests = new (string Name, Action Run)[]
     ("Teleport lands on the farthest free cell before a wall", TeleportLanding),
     ("Superman takes no poison", SupermanPoison),
     ("A pond is not the sea", SeaReaches),
+    ("A boat goes under a bridge but not over a corner of the bank", UnderBridges),
     ("Pets are brought along when left behind", PetsKeepUp),
+    ("The divine beast fights with the strength of its second body", RousedBeast),
     ("The railway keeps its timetable", Trains),
     ("Weather sets in lightly, and is told once", WeatherChanges),
     ("Meat goes from raw to burnt, and recipes name real items", Cooking),
@@ -743,6 +745,39 @@ static void PetsKeepUp()
     Check(!MonsterObject.TooFar(14, true, 99999) && MonsterObject.TooFar(15, true, 0)); // a fight is let finish
     Check(!MonsterObject.TooFar(5, false, 2999) && MonsterObject.TooFar(5, false, 3000)); // stuck behind a wall
     Check(!MonsterObject.TooFar(4, false, 99999));
+}
+
+static void RousedBeast()
+{
+    MonsterInfo Beast(string name, int hp, int min, int max) =>
+        new() { Name = name, AI = 18, Stats = new Stats { [Stat.HP] = hp, [Stat.MinDC] = min, [Stat.MaxDC] = max } };
+    MonsterInfo calm = Beast("test beast", 100, 6, 20), roused = Beast("test beast1", 300, 20, 30);
+    var list = Server.MirEnvir.Envir.Main.MonsterInfoList;
+    list.Add(roused);
+    try
+    {
+        var beast = (Server.MirObjects.Monsters.Shinsu)MonsterObject.GetMonster(calm);
+        beast.PetLevel = 7;
+        beast.RefreshAll();
+        beast.HP = 120; // half of 100 + 7 * 20
+        Check(beast.Stats[Stat.MinDC] == 13 && beast.Stats[Stat.MaxDC] == 27);
+        beast.Change(true);
+        Check(beast.Stats[Stat.MinDC] == 27 && beast.Stats[Stat.MaxDC] == 37 && beast.Stats[Stat.HP] == 440 && beast.HP == 220);
+        beast.Change(false);
+        Check(beast.Stats[Stat.MaxDC] == 27 && beast.HP == 120);
+    }
+    finally { list.Remove(roused); }
+}
+
+static void UnderBridges()
+{
+    // The same canal and the same answers as in helm.test.js.
+    bool Water(Point p) => p.X is >= 8 and <= 12 && (p.Y < 9 || p.Y > 11);
+    int Cells(int y, MirDirection dir, Func<Point, bool> water) =>
+        Server.MirEnvir.SeaRoutes.Under(new Point(10, y), dir, 3, new Point(10, 10), 5, water)?.Count ?? 0;
+    Check(Cells(8, MirDirection.Down, Water) == 4 && Cells(6, MirDirection.Down, Water) == 6 && Cells(5, MirDirection.Down, Water) == 0);
+    Check(Cells(12, MirDirection.Up, Water) == 4);
+    Check(Cells(8, MirDirection.Down, p => Water(p) || p.X == 7) == 0);
 }
 
 static void SeaReaches()

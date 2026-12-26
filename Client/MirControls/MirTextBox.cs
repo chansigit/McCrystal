@@ -138,7 +138,6 @@ namespace Client.MirControls
         private bool _focused;
         private long _cursorBlinkTime;
         private bool _cursorVisible = true;
-        private int _scrollOffset; // horizontal scroll for single-line
 
         /// <summary>Tracks the currently focused text box so only one has focus at a time.</summary>
         private static MirTextBox _currentFocused;

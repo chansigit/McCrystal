@@ -22,6 +22,7 @@ import {
   Shield,
 } from "lucide";
 import { weatherName } from "./weather.js";
+import { Helm, nearBridge, strideTime, windAt, windForce, windName } from "./helm.js";
 import { World, directions, directionTo } from "./world.js";
 import { movementLength, beginMotion, resetMotion, MOVE_INTERVAL, blockedTurn } from "./movement.js";
 import { meleeTarget } from "./combat.js";
@@ -176,7 +177,7 @@ const world = new World($("game"), (point, entity, running, forced, harvesting) 
   }
   skills.cancel();
   cancelAttack();
-  if (!running && point.X === state.user.Location.X && point.Y === state.user.Location.Y) {
+  if (!running && !world.afloat() && point.X === state.user.Location.X && point.Y === state.user.Location.Y) {
     state.pickupTarget = false; send("PickUp"); return;
   }
   if (!running && entity?.kind === "npc") {
@@ -223,6 +224,14 @@ const world = new World($("game"), (point, entity, running, forced, harvesting) 
     state.felling = trunk;
     return;
   }
+  if (world.afloat()) {
+    // A click on the boat itself is for the anchor, any other sets the course.
+    const { dx, dy, shore } = world.wayTo(pointer ?? world.hoverPointer);
+    if (Math.hypot(dx, dy) < 1.3) { world.runPointer = null; anchor(); return; }
+    helm.steer(dx, dy, shore && !running);
+    if (!running) world.walkPointer = pointer;
+    return;
+  }
   if (!running && entity?.kind !== "item") {
     state.turnPoint = point;
     world.walkPointer = pointer;
@@ -238,6 +247,51 @@ const world = new World($("game"), (point, entity, running, forced, harvesting) 
   // cell performs the native PickUp action.
   state.pickupTarget = false;
 });
+const helm = new Helm();
+/// <summary>Drops the anchor, or weighs it and goes on the way the boat is facing.</summary>
+function anchor() {
+  if (helm.sailing) helm.anchor();
+  else { const [dx, dy] = directions[state.user.Direction]; helm.steer(dx, dy); }
+}
+$("anchor").onclick = () => { anchor(); $("anchor").blur(); };
+/// <summary>One stride of the boat on its course. Holding a button steers after the pointer.</summary>
+function sail(dx, dy) {
+  state.path = []; state.destination = null; state.turnPoint = null;
+  const pointer = world.runPointer || world.walkPointer;
+  if (dx || dy) helm.steer(dx, dy);
+  else if (pointer) { const way = world.wayTo(pointer); helm.steer(way.dx, way.dy, way.shore && !world.runPointer); }
+  if (!helm.sailing || state.trapped) return;
+  const move = helm.next(state.user.Location, (direction) => world.boatReach(direction));
+  if (!move) { helm.anchor(); worldNote("前面没有水路，船停下了"); return; }
+  const now = performance.now();
+  if (move.land !== undefined) {
+    helm.anchor(); world.walkPointer = null;
+    send("Walk", { Direction: move.land }); // the server looks for somewhere to land (HumanObject.Land)
+    state.nextMove = now + MOVE_INTERVAL;
+    setTimeout(() => { if (state.mapReady && world.afloat() && !helm.sailing) worldNote("这里靠不了岸"); }, 800);
+    return;
+  }
+  send(move.cells > 1 ? "Run" : "Walk", { Direction: move.direction });
+  state.pending = true; state.pendingRun = false; state.pendingTarget = null; state.sailedAt = { ...state.user.Location };
+  const token = state.moveToken = Symbol();
+  setTimeout(() => { if (state.moveToken === token) state.pending = false; }, 1500);
+  state.nextMove = now + strideTime(move.direction) * Math.max(1, move.cells / 3);
+}
+const worldNote = (text) => skills.status(text);
+/// <summary>The wind and the boat's speed, under the small map.</summary>
+function showWind() {
+  const afloat = state.inWorld && state.mapReady && !!state.user && world.afloat();
+  $("sailing").hidden = !afloat;
+  if (!afloat) return;
+  const wind = windAt(Date.now()), boat = world.boats.boats.get(state.user.ObjectID), turn = 180 / Math.PI;
+  $("wind-arrow").setAttribute("transform", `rotate(${(wind.bearing * turn).toFixed(1)})`);
+  $("boat-arrow").setAttribute("transform", `rotate(${((boat?.bearing ?? 0) * turn).toFixed(1)})`);
+  $("wind-name").textContent = `${windName(wind)} ${windForce(wind)} 级`;
+  $("boat-speed").textContent = helm.sailing || (boat && Math.hypot(boat.vx, boat.vy) > 0.3)
+    ? `航速 ${(boat ? Math.hypot(boat.vx, boat.vy) * 2 : 0).toFixed(0)} 节` : "已抛锚";
+  $("anchor").textContent = helm.sailing ? "抛锚" : "起航";
+}
+setInterval(showWind, 200);
 const besideHerb = ({ Location: { X, Y } }) => Math.max(Math.abs(X - state.user.Location.X), Math.abs(Y - state.user.Location.Y)) <= 1;
 const footwork = new Footwork(() => state.user, send);
 const firePanel = new FirePanel({ getUser: () => state.user, getInfo: (index) => state.items.get(index), send, roast,
@@ -394,6 +448,7 @@ function leaveWorld() {
   // copy would leave the vault blank for the rest of a session that logs back in.
   storage.close();
   cancelAttack();
+  helm.anchor();
   world.runPointer = null;
   state.lastMovedAt = 0;
   state.inWorld = false;
@@ -422,7 +477,11 @@ function moveObject(object, data) {
   const sprint = cells > 0 && (object === state.user ? state.sprinting
     : object.kind === "player" && cells === STRIDE && !object.RidingMount && !world.afloat(object));
   const rolling = world.isCar(object) || world.aboard(object);
-  beginMotion(object, data.Location, now, rolling ? 400 : sprint ? STRIDE_TIME * cells / STRIDE : 0);
+  const afloat = cells > 0 && !rolling && (object === state.user || object.kind === "player") && world.afloat(object) && world.isWaterAt(data.Location.X, data.Location.Y);
+  // More than a stride is the way under a bridge.
+  if (afloat && cells > 1 && nearBridge(world.bridges, (before.X + data.Location.X) / 2, (before.Y + data.Location.Y) / 2) && world.crossesLand(before, data.Location))
+    object.under = { ...data.Location, dx: Math.sign(data.Location.X - before.X), dy: Math.sign(data.Location.Y - before.Y) };
+  beginMotion(object, data.Location, now, afloat ? strideTime(data.Direction) * Math.max(1, cells / 3) : rolling ? 400 : sprint ? STRIDE_TIME * cells / STRIDE : 0);
   if (cells) object.leap = 0;
   if (sprint && !rolling) object.sprintUntil = now + STRIDE_TIME + 90;
   object.Direction = data.Direction;
@@ -681,6 +740,7 @@ function receive(type, p) {
       skills.cancel();
       cancelAttack();
       world.runPointer = null;
+      helm.line = null; // the same course, on another chart
       state.lastMovedAt = 0;
       state.mapReady = false;
       state.path = [];
@@ -740,6 +800,10 @@ function receive(type, p) {
             (state.pendingTarget.X !== p.Location.X || state.pendingTarget.Y !== p.Location.Y))
           state.path = world.path(state.destination);
       }
+      // Refused twice where the chart says water: someone is in the way for good.
+      if (state.pending && helm.sailing && state.sailedAt?.X === p.Location.X && state.sailedAt.Y === p.Location.Y) {
+        if ((state.held = (state.held || 0) + 1) > 2) { helm.anchor(); worldNote("船过不去，停下了"); }
+      } else state.held = 0;
       state.pending = false;
       updateHud();
       break;
@@ -784,9 +848,7 @@ function receive(type, p) {
       const entity = world.entities.get(p.ObjectID);
       if (entity?.kind === "monster") {
         if (type === "ObjectShow") playActorSound(entity, "show");
-        entity.Hidden = false;
-        entity.visibilityAction = type === "ObjectShow" ? "Show" : "Hide";
-        entity.visibilityStartedAt = null;
+        world.startVisibility(entity, type === "ObjectShow" ? "Show" : "Hide");
       }
       break;
     }
@@ -886,8 +948,10 @@ function receive(type, p) {
       const o = world.entities.get(p.ObjectID);
       if (o) {
         o.Direction = p.Direction;
+        world.finishRousing(o);
         if (beginAttackAnimation(o, performance.now(), attackAction(o, p.Type))) {
           playAttack(o, p.Type, false);
+          world.breatheFire(o);
           const art = o.kind === "player" && audible(o, state.user) ? swingSound(p.Spell, o.Gender) : null;
           if (art !== null) gameAudio.play(art);
         }
@@ -1647,6 +1711,7 @@ window.addEventListener("keydown", (e) => {
     keys.add(key);
   }
   if (["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) { cancelAttack(); skills.cancel(); }
+  if (key === " " && world.afloat()) { if (!e.repeat) anchor(); return; }
   if (key === " " && !(e.repeat ? roast.active || herbBar.active || brewBar.active : roast.press() || herbBar.press() || brewBar.press())) queueAttack();
   if (key === "i") $("open-inventory").click();
   if (key === "c") $("open-equipment").click();
@@ -1758,6 +1823,8 @@ setInterval(() => {
     attack();
     return;
   }
+  if (world.afloat() && state.attackTarget == null) { sail(dx, dy); return; }
+  if (helm.sailing) helm.anchor();
   if (dx || dy || world.runPointer) state.mining = null;
   else if (world.walkPointer) startMining(world.pointerCell(world.walkPointer));
   if (dx || dy || world.runPointer || world.walkPointer) state.herb = null;

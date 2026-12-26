@@ -89,7 +89,6 @@ namespace Client.MirControls
                 GetSize();
             }
         }
-        public event EventHandler FontChanged;
         #endregion
 
         #region Out Line
@@ -325,7 +324,6 @@ namespace Client.MirControls
             DrawFormatChanged = null;
             _drawFormat = 0;
 
-            FontChanged = null;
             _fontName = null;
 
             OutLineChanged = null;

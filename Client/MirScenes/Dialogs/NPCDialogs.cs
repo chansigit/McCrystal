@@ -975,7 +975,6 @@ namespace Client.MirScenes.Dialogs
             GameScene.Scene.NPCDialog.HideTooltip();
         }
 
-        private static readonly TextFormatFlags LinkMeasureFlags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
 
         public static Point CalculateLinkOffset(string text, MirLabel label)
         {
@@ -2812,7 +2811,6 @@ namespace Client.MirScenes.Dialogs
         public MirLabel RentalLabel, StoragePasswordLabel;
         private bool _storageUnlocked;
         private bool _pendingOpenAfterPasswordSet;
-        private bool _forcingPasswordSetup;
 
         public StorageDialog()
         {
@@ -3063,7 +3061,6 @@ namespace Client.MirScenes.Dialogs
                     if (p.Removing)
                     {
                         _pendingOpenAfterPasswordSet = false;
-                        _forcingPasswordSetup = false;
                         SendStorageSystemMessage(GameLanguage.ClientTextMap.GetLocalization(ClientTextKeys.StoragePasswordRemoveSuccess));
                         _storageUnlocked = false;
                         Hide();
@@ -3076,14 +3073,12 @@ namespace Client.MirScenes.Dialogs
                     if (_pendingOpenAfterPasswordSet)
                     {
                         _pendingOpenAfterPasswordSet = false;
-                        _forcingPasswordSetup = false;
                         Show();
                     }
                     return;
             }
 
             _pendingOpenAfterPasswordSet = false;
-            _forcingPasswordSetup = false;
         }
 
         private void SendStorageSystemMessage(string message)
@@ -3117,7 +3112,6 @@ namespace Client.MirScenes.Dialogs
 
         private void ForceStoragePasswordSetup()
         {
-            _forcingPasswordSetup = true;
             _pendingOpenAfterPasswordSet = true;
             BeginSetStoragePassword(() => CancelStoragePasswordSetup(), true);
         }
@@ -3125,7 +3119,6 @@ namespace Client.MirScenes.Dialogs
         private void CancelStoragePasswordSetup()
         {
             _pendingOpenAfterPasswordSet = false;
-            _forcingPasswordSetup = false;
             Hide();
         }
 

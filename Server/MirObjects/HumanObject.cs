@@ -2444,6 +2444,8 @@ namespace Server.MirObjects
             }
             return false;
         }
+        /// <summary>Takes a boat under a bridge that is no more than so many cells ahead. False if there is none.</summary>
+        protected virtual bool PassUnder(MirDirection dir, int ahead) => false;
         /// <summary>Called after a step or a run on water.</summary>
         protected virtual void Sailed()
         {
@@ -2641,6 +2643,7 @@ namespace Server.MirObjects
             Moved();
 
             Direction = dir;
+            if (afloat && PassUnder(dir, steps)) return true;
             Point location = Functions.PointMove(CurrentLocation, dir, 1);
             for (int j = 1; j <= steps; j++)
             {

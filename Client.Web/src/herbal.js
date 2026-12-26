@@ -1,7 +1,8 @@
 // 《本草》: what of the book's herbs the character has found. The server keeps it and answers [@HERBAL] with a timer
 // whose key carries the finds, a bit to a number (Server/MirObjects/Herbalist.cs).
 import { createIcons, X } from "lucide";
-import { herbal, loadHerbal, picture, readFinds } from "./herbs.js";
+import { herbal, loadHerbal, readFinds } from "./herbs.js";
+import { TEAS, icon } from "./item-icon.js";
 
 export const BOOK_KEY = "herbal:";
 const GROWING = "正在长的";
@@ -61,7 +62,7 @@ export class HerbalPanel {
       button.dataset.state = found.has(herb.number) ? "found" : field.has(herb.name) ? "unseen" : "asleep";
       if (field.has(herb.name)) {
         const image = document.createElement("img");
-        image.src = picture(herb.number); image.alt = ""; image.loading = "lazy";
+        image.src = icon(TEAS[`鲜${herb.name}`] || herb.number); image.alt = ""; image.loading = "lazy";
         button.append(image);
       }
       button.append(name);

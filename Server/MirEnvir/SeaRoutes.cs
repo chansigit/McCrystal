@@ -4,7 +4,8 @@ namespace Server.MirEnvir
 {
     /// <summary>
     /// Which side of one map's sea leads to which side of another's. Read from Envir/SeaRoutes.txt,
-    /// a line each: <c>3 N 5 S</c>. Every route runs both ways.
+    /// a line each: <c>3 N 5 S</c>. Every route runs both ways. <c>桥 0 268 202 9</c> is a bridge boats go under:
+    /// a map, its middle and how far it reaches from there. The web client reads the same file (helm.js).
     /// </summary>
     public sealed class SeaRoutes
     {
@@ -16,6 +17,8 @@ namespace Server.MirEnvir
         public sealed record Route(Map From, char Side, Map To, char ToSide);
 
         private readonly List<Route> routes = new List<Route>();
+        public sealed record Bridge(Map Map, Point Middle, int Reach);
+        private readonly List<Bridge> bridges = new List<Bridge>();
 
         public SeaRoutes(string file, Func<string, Map> find)
         {
@@ -23,6 +26,13 @@ namespace Server.MirEnvir
             foreach (string line in File.ReadLines(file))
             {
                 string[] p = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                if (p.Length == 5 && p[0] == "桥")
+                {
+                    if (find(p[1]) is Map over && int.TryParse(p[2], out int x) && int.TryParse(p[3], out int y) && int.TryParse(p[4], out int reach))
+                        bridges.Add(new Bridge(over, new Point(x, y), reach));
+                    else MessageQueue.Instance.Enqueue($"SeaRoutes.txt: cannot use '{line}'");
+                    continue;
+                }
                 if (p.Length != 4 || p[0].StartsWith(';')) continue;
                 Map a = find(p[0]), b = find(p[2]);
                 char sideA = char.ToUpperInvariant(p[1][0]), sideB = char.ToUpperInvariant(p[3][0]);
@@ -50,6 +60,51 @@ namespace Server.MirEnvir
                     return (route.To, landing);
             }
             return null;
+        }
+
+        /// <summary>The cells a boat goes over to come out behind a bridge no more than so many cells ahead, or null.</summary>
+        public List<Point> Under(Map map, Point from, MirDirection dir, int ahead)
+        {
+            foreach (Bridge bridge in bridges)
+                if (bridge.Map == map && Functions.InRange(from, bridge.Middle, bridge.Reach + ahead) &&
+                    Under(from, dir, ahead, bridge.Middle, bridge.Reach, map.IsWater) is { } way) return way;
+            return null;
+        }
+        internal static List<Point> Under(Point from, MirDirection dir, int ahead, Point middle, int reach, Func<Point, bool> water)
+        {
+            var way = new List<Point>();
+            int bank = 0; // the first cell that is not water
+            for (int i = 1; i <= ahead + 2 * reach; i++)
+            {
+                Point at = Functions.PointMove(from, dir, i);
+                way.Add(at);
+                if (water(at))
+                {
+                    if (bank == 0) continue;
+                    // The corner of a bank is no bridge: there the water goes round.
+                    return Joined(bank == 1 ? from : way[bank - 2], at) ? null : way;
+                }
+                if (bank == 0 && (bank = i) > ahead) return null;
+                if (!Functions.InRange(at, middle, reach)) return null;
+            }
+            return null;
+
+            bool Joined(Point a, Point b)
+            {
+                var seen = new HashSet<Point> { a };
+                var queue = new Queue<Point>(seen);
+                while (queue.Count > 0)
+                {
+                    Point at = queue.Dequeue();
+                    if (at == b) return true;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        Point next = Functions.PointMove(at, (MirDirection)i, 1);
+                        if (Functions.InRange(next, middle, reach + 4) && water(next) && seen.Add(next)) queue.Enqueue(next);
+                    }
+                }
+                return false;
+            }
         }
 
         /// <summary>The middle of the water along a side, where the big map names the way out.</summary>

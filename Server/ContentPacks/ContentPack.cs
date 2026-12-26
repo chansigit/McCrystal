@@ -1,3 +1,4 @@
+#nullable disable // the web gateway, which compiles this file too, has nullable on
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 

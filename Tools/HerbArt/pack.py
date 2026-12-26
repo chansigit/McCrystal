@@ -9,5 +9,5 @@ number = {p[1]: p[0] for p in (line.split("|") for line in book.read_text().spli
 out = Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 for path in sorted(Path(sys.argv[1]).glob("*.png")):
-    picture = Image.open(path).convert("RGBA")
-    picture.save(out / f"{path.stem if path.stem[:2] in ('d-', 'm-') else path.stem[:2] + number[path.stem[2:]] if path.stem[:2] in ('p-', 't-', 'c-') else number.get(path.stem, 'gall')}.webp", quality=88, method=6)
+    name = path.stem if path.stem.startswith("d-") else number[path.stem]
+    Image.open(path).convert("RGBA").save(out / f"{name}.webp", quality=88, method=6)

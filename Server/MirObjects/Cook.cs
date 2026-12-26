@@ -100,7 +100,7 @@ namespace Server.MirObjects
         private void Quench(Campfire fire)
         {
             if (fire.Hearth) { Say("这是长明火，熄不了。"); return; }
-            if (fire.Owner != player.Info.Index) { Say("这是别人生的火。"); return; }
+            if (fire.LitBy != player.Info.Index) { Say("这是别人生的火。"); return; }
             UserItem[] left = fire.Unburnt.Select(pile =>
             {
                 UserItem wood = Envir.CreateFreshItem(pile.Wood);
