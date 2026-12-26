@@ -7,6 +7,8 @@ test("someone on a wall is drawn before it, someone behind it is not", () => {
   const tops = readRamparts("; 说明\n门 0 5 5 9 9\n顶 0 10 20 22 30\n顶 坏的").get("0");
   assert.equal(raised(tops, 10, 21), 9 * 32);
   assert.ok(Math.abs(raised(tops, 10.3, 21.4) - 8.6 * 32) < 1e-6, "between two cells the depth does not jump");
+  const lane = readRamparts("顶 0 10 20 20 30\n顶 0 11 19 19 29").get("0");
+  for (let t = 0; t <= 1; t += 0.05) assert.ok(raised(lane, 10 + t, 20 - t) > 200, "all the way along a slanting step");
   assert.equal(raised(tops, 10, 19), 0);
   assert.equal(raised(tops, 11, 21), 0);
   assert.equal(raised(undefined, 10, 21), 0);

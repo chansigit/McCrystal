@@ -14,8 +14,14 @@ export function readRamparts(text) {
   return maps;
 }
 
-/// <summary>How many pixels nearer to the viewer something at a place counts: none on the ground.</summary>
+/// <summary>
+/// How many pixels nearer to the viewer something at a place counts: none on the ground. A step across the corner of two
+/// cells passes over others, which may not be on the wall; no ground touches the top of one, so any cell under it will do.
+/// </summary>
 export function raised(tops, x, y) {
-  const foot = tops?.get(`${Math.round(x)},${Math.round(y)}`);
-  return foot === undefined ? 0 : (foot - y) * 32;
+  if (!tops) return 0;
+  let foot = -Infinity;
+  for (const column of [Math.floor(x), Math.ceil(x)])
+    for (const row of [Math.floor(y), Math.ceil(y)]) foot = Math.max(foot, tops.get(`${column},${row}`) ?? -Infinity);
+  return foot > y ? (foot - y) * 32 : 0;
 }

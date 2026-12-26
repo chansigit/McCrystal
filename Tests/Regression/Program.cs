@@ -53,6 +53,7 @@ var tests = new (string Name, Action Run)[]
     ("A boat goes under a bridge but not over a corner of the bank", UnderBridges),
     ("Pets are brought along when left behind", PetsKeepUp),
     ("The divine beast fights with the strength of its second body", RousedBeast),
+    ("Town guards strike pets where the pack has them do so", GuardsAndPets),
     ("The railway keeps its timetable", Trains),
     ("Weather sets in lightly, and is told once", WeatherChanges),
     ("Meat goes from raw to burnt, and recipes name real items", Cooking),
@@ -748,6 +749,30 @@ static void PetsKeepUp()
     Check(!MonsterObject.TooFar(14, true, 99999) && MonsterObject.TooFar(15, true, 0)); // a fight is let finish
     Check(!MonsterObject.TooFar(5, false, 2999) && MonsterObject.TooFar(5, false, 3000)); // stuck behind a wall
     Check(!MonsterObject.TooFar(4, false, 99999));
+}
+
+static void GuardsAndPets()
+{
+    MonsterObject Make(byte ai)
+    {
+        var made = MonsterObject.GetMonster(new MonsterInfo { Name = "test " + ai, AI = ai, Stats = new Stats() });
+        made.Node = new LinkedList<MapObject>().AddLast(made);
+        return made;
+    }
+    MonsterObject guard = Make(6), pet = Make(0), owner = Make(0);
+    Check(pet.IsAttackTarget(guard));
+    pet.Master = owner;
+    bool before = Server.Settings.GuardsStrikePets;
+    try
+    {
+        Server.Settings.GuardsStrikePets = false;
+        Check(!pet.IsAttackTarget(guard));
+        Server.Settings.GuardsStrikePets = true;
+        Check(pet.IsAttackTarget(guard));
+        guard.Master = owner; // a guard that is a pet itself leaves others' alone
+        Check(!pet.IsAttackTarget(guard));
+    }
+    finally { Server.Settings.GuardsStrikePets = before; }
 }
 
 static void RousedBeast()
