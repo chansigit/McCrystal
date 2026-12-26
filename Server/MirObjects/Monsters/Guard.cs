@@ -8,7 +8,7 @@ namespace Server.MirObjects.Monsters
     {
         public override bool Blocking
         {
-            get { return true; }
+            get { return !Dead; }
         }
 
         protected override bool CanMove
@@ -18,7 +18,24 @@ namespace Server.MirObjects.Monsters
 
         protected override bool CanRegen
         {
-            get { return false; }
+            get { return Fights && base.CanRegen; }
+        }
+
+        /// <summary>One that is somebody's pet stays out of reach.</summary>
+        private bool Fights => Settings.GuardsFightBack && Master == null;
+
+        /// <summary>How long it is after somebody who struck it, as in 1.76.</summary>
+        private const long Grudge = 30000;
+        private MapObject foe;
+        private long foeUntil;
+
+        /// <summary>Whether this player struck it a short while ago.</summary>
+        internal bool Remembers(MapObject player) => player == foe && Envir.Time < foeUntil;
+
+        private void Provoke(MapObject by)
+        {
+            foe = by;
+            foeUntil = Envir.Time + Grudge;
         }
 
         protected internal Guard(MonsterInfo info)
@@ -44,24 +61,40 @@ namespace Server.MirObjects.Monsters
             return Target.CurrentLocation != CurrentLocation && Functions.InRange(CurrentLocation, Target.CurrentLocation, Info.ViewRange);
         }
 
-        protected override void ProcessRegen() { }
+        protected override void ProcessRegen()
+        {
+            if (Fights) base.ProcessRegen();
+        }
         protected override void ProcessRoam()
         {
             if (CanMove)
                 base.ProcessRoam();
         }
 
-        public override bool IsAttackTarget(HumanObject attacker) { return false; }
-        public override bool IsAttackTarget(MonsterObject attacker) { return false; }
-        public override int Attacked(HumanObject attacker, int damage, DefenceType type = DefenceType.ACAgility, bool damageWeapon = true) { throw new NotSupportedException(); }
-        public override int Attacked(MonsterObject attacker, int damage, DefenceType type = DefenceType.ACAgility) { throw new NotSupportedException(); }
+        public override bool IsAttackTarget(HumanObject attacker) => Fights && base.IsAttackTarget(attacker);
+        // Of monsters only pets, which turn on a guard that is after them or their master.
+        public override bool IsAttackTarget(MonsterObject attacker) => Fights && attacker?.Master != null && base.IsAttackTarget(attacker);
+        public override int Attacked(HumanObject attacker, int damage, DefenceType type = DefenceType.ACAgility, bool damageWeapon = true)
+        {
+            if (!Fights) return 0;
+            Provoke(attacker);
+            return base.Attacked(attacker, damage, type, damageWeapon);
+        }
+        public override int Attacked(MonsterObject attacker, int damage, DefenceType type = DefenceType.ACAgility) =>
+            Fights ? base.Attacked(attacker, damage, type) : 0;
+        public override void ApplyPoison(Poison p, MapObject Caster = null, bool NoResist = false, bool ignoreDefence = true)
+        {
+            if (Fights && p.Owner is HumanObject) Provoke(p.Owner);
+            base.ApplyPoison(p, Caster, NoResist, ignoreDefence);
+        }
         public override int Struck(int damage, DefenceType type = DefenceType.ACAgility)
         {
-            return 0;
+            return Fights ? base.Struck(damage, type) : 0;
         }
-        protected override bool DropItem(UserItem item) { throw new NotSupportedException(); }
-        protected override bool DropGold(uint gold) { throw new NotSupportedException(); }
-        public override void Die() { }
+        public override void Die()
+        {
+            if (Fights) base.Die();
+        }
 
         protected override void Attack()
         {

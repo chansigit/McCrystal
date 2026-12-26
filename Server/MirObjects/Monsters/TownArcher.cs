@@ -16,7 +16,7 @@ namespace Server.MirObjects.Monsters
 
         protected internal TownArcher(MonsterInfo info) : base(info) { }
 
-        public override bool IsAttackTarget(MonsterObject attacker) { return false; }
+        public override bool IsAttackTarget(MonsterObject attacker) => Settings.GuardsFightBack && Master == null && attacker?.Master != null && base.IsAttackTarget(attacker);
 
         public override void Spawned()
         {

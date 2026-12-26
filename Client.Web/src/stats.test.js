@@ -206,8 +206,16 @@ test("The panel renders the native field list once the growth table arrives", as
 
   elements.get("character-stats").hidden = false;
   panel.render();
-  const rows = new Map(elements.get("stat-rows").children.map((row) =>
-    [row.children[0].textContent, row.children[1].textContent]));
+  const shown = () => elements.get("stat-rows").children.map((row) =>
+    [row.children[0].textContent, row.children[1].textContent]);
+  const first = shown();
+  panel.second = true;
+  panel.render();
+  const second = shown();
+  panel.second = false;
+  panel.render();
+  assert.deepEqual([first.length, second.length], [7, 13]);
+  const rows = new Map([...first, ...second]);
   assert.equal(rows.size, 20);
   assert.equal(rows.get("攻击"), "3-9");
   assert.equal(rows.get("防御"), "0-0");

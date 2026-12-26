@@ -1526,15 +1526,31 @@ $("open-inventory").onclick = () => {
   $("inventory").hidden = !$("inventory").hidden;
 };
 function showCharacterTab(name) {
-  const stats = name === "stats";
+  const stats = name !== "equipment";
   $("equipment-grid").hidden = stats;
   $("character-stats").hidden = !stats;
-  $("tab-equipment").setAttribute("aria-selected", String(!stats));
-  $("tab-stats").setAttribute("aria-selected", String(stats));
+  for (const tab of ["equipment", "stats", "more"])
+    $(`tab-${tab}`).setAttribute("aria-selected", String(tab === name));
+  $("character-stats").classList.toggle("second", name === "more");
+  $("character-stats").setAttribute("aria-labelledby", name === "more" ? "tab-more" : "tab-stats");
+  characterStats.second = name === "more";
   if (stats) { characterStats.render(); meal.render(); } else inventory.render();
 }
 $("tab-equipment").onclick = () => showCharacterTab("equipment");
 $("tab-stats").onclick = () => showCharacterTab("stats");
+$("tab-more").onclick = () => showCharacterTab("more");
+// The skills are a window of their own, on the same frame: going from page to page swaps one for the other.
+$("tab-skills").onclick = () => {
+  $("equipment").hidden = true;
+  $("skills-panel").hidden = false;
+  skills.render();
+};
+for (const tab of document.querySelectorAll("#skills-panel [data-tab]"))
+  tab.onclick = () => {
+    $("skills-panel").hidden = true;
+    $("equipment").hidden = false;
+    showCharacterTab(tab.dataset.tab);
+  };
 $("open-equipment").onclick = () => {
   $("equipment").hidden = !$("equipment").hidden;
   inventory.render();
