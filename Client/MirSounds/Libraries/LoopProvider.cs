@@ -13,7 +13,6 @@ namespace Client.MirSounds.Libraries
         private int _unscaledVolume;
         private string _fileName;
         private bool _loop;
-        private bool _isDisposing;
 
         public static LoopProvider TryCreate(int index, string fileName, int volume, bool loop)
         {
@@ -109,7 +108,6 @@ namespace Client.MirSounds.Libraries
 
         public void Dispose()
         {
-            _isDisposing = true;
 
             _instance?.Stop();
             _instance?.Dispose();

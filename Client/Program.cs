@@ -7,7 +7,7 @@ namespace Client
     {
         public static CMain Form;
 
-        public static bool Restart;
+        public static bool Restart = false;
         public static bool Launch;
 
         [STAThread]

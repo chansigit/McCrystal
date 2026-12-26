@@ -225,6 +225,10 @@ export function manualDrawOffset(entity) {
   return MANUAL_OFFSETS.get(entity.Image) || NO_OFFSET;
 }
 
+// The divine beast has two bodies (MonsterObject.cs:596-602, 1391-1396): it stands up in the
+// first one's Show and is the second from then on, and is the first again before it lies down.
+export const SHINSU = 79, SHINSU_ROUSED = 80;
+
 // The two lists MonsterObject takes at the end of MirAction.Hide
 // (Client/MirObjects/MonsterObject.cs:1423-1461): a few burrowers leave the map,
 // the statues freeze into their Stoned pose, and everything else stands back up.

@@ -1,4 +1,4 @@
-"""Draws the herbs of Packs/mir-176/Envir/Herbs.txt, and a snake's gall, one picture each.
+"""Draws the plants of Packs/mir-176/Envir/Herbs.txt as they stand on the ground (in the bag: Tools/IconArt), and a snake's gall.
 
     Blender -b -P Tools/HerbArt/herbs.py -- OUT [name ...]
     python3 Tools/HerbArt/pack.py OUT Client.Web/wwwroot/herbs
@@ -314,15 +314,6 @@ def tea_bush(green, tip):
     for k in range(6): stem([(0, 0, 0), (math.cos(k) * 0.2, math.sin(k) * 0.15, 0.25)], 0.02, "5a4630")
 
 
-def tea_leaves(green, tip):
-    """A handful as picked: a bud and two leaves each."""
-    for k in range(16):
-        yaw, out = k * 2.4, 0.055 * k ** 0.5
-        at = (math.cos(yaw) * out, math.sin(yaw) * out, 0.17 - 0.03 * k ** 0.5)
-        if k < 6: leaf((-math.cos(yaw) * 0.1, -math.sin(yaw) * 0.1, 0.13), yaw, 0.3, 0.2, 0.09, green, 0.5, 1.0)
-        for turn, colour, long in ((0, tip, 0.17), (0.7, green, 0.23), (-0.7, green, 0.23)): leaf(at, yaw + turn, 0.55, long, 0.085, colour, 0.8, 1.0)
-
-
 def caterpillar(x, y, yaw):
     """The dead grub, and the stalk that came out of its head."""
     ahead = Vector((math.cos(yaw), math.sin(yaw), 0))
@@ -340,47 +331,8 @@ def polypore(x, y, high, r):
     ball((x, y, high + r * 0.13), r * 0.55, "d8542a", 0.22, rough=0.25, shine=0.9)
 
 
-def bowl(liquid, *floating):
-    """A bowl of medicine, and what floats on it."""
-    ring = lambda r, z: [(math.cos(k * TAU / 32) * r, math.sin(k * TAU / 32) * r, z) for k in range(32)]
-    rows = [(0.16, 0.0), (0.18, 0.05), (0.3, 0.14), (0.4, 0.28), (0.43, 0.4), (0.4, 0.4), (0.37, 0.3)]
-    mesh([v for r, z in rows for v in ring(r, z)], [(i * 32 + k, i * 32 + (k + 1) % 32, (i + 1) * 32 + (k + 1) % 32, (i + 1) * 32 + k) for i in range(len(rows) - 1) for k in range(32)], "c9d6d4", rough=0.2, shine=0.8)
-    mesh(ring(0.385, 0.345), [tuple(range(32))], liquid, rough=0.05, shine=1.0)
-    for i, colour in enumerate(floating):
-        for k in range(3): leaf((math.cos(k * 2.1 + i) * 0.17, math.sin(k * 2.1 + i) * 0.17, 0.36), k * 2 + i, 0.1, 0.15, 0.06, colour, 0.2)
-
-
-def packet(powder):
-    """A powder on its paper."""
-    mesh([(-0.42, -0.36, 0.05), (0.42, -0.36, 0.05), (0.42, 0.36, 0.05), (-0.42, 0.36, 0.05), (0, 0, 0)], [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)], "e6d9b4", False)
-    bpy.ops.mesh.primitive_cone_add(vertices=28, radius1=0.27, radius2=0.03, depth=0.22, location=(0, 0, 0.12))
-    bpy.context.object.data.materials.append(skin(powder, 0.95))
-    for i in range(26): ball((math.cos(i * 2.4) * (0.16 + 0.006 * i), math.sin(i * 2.4) * (0.13 + 0.005 * i), 0.05), 0.017, powder)
-
-
-def slices(colour, rind, r=0.12):
-    """What was cut up and roasted, on a dish."""
-    bpy.ops.mesh.primitive_cylinder_add(vertices=36, radius=0.46, depth=0.05, location=(0, 0, 0.02))
-    bpy.context.object.data.materials.append(skin("8d6a42", 0.6))
-    for i in range(17):
-        a, d = i * 2.4, 0.075 * i ** 0.55
-        for size, tint, z in ((r, rind, 0), (r * 0.82, colour, 0.012)):
-            bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=size, depth=0.03, location=(math.cos(a) * d, math.sin(a) * d, 0.24 - 0.011 * i + z), rotation=(0.35 * math.sin(a), 0.35 * math.cos(a), 0))
-            bpy.context.object.data.materials.append(skin(tint, 0.8))
-
-
-BREWS = {
-    "m-1": lambda: bowl("7a5a9a", "4c5fd0"), "m-2": lambda: bowl("b98a2c", "f0c23a", "fbf6e2"), "m-3": lambda: bowl("a8604a", "f3b9cb"),
-    "m-4": lambda: packet("b08a52"), "m-5": lambda: bowl("8a4a10"), "m-6": lambda: bowl("6a7a34", "5e9446"), "m-7": lambda: packet("6a4a7a"),
-    "m-8": lambda: bowl("8a7a2a", "7f9a4a"), "m-9": lambda: bowl("7a1c10", "d8261c"), "m-10": lambda: bowl("2a5a8a", "4f9a48"),
-    "m-11": lambda: bowl("a87a1a", "e9a7cf"), "m-12": lambda: bowl("1f5a3a", "f3c22b"), "m-13": lambda: packet("e8e6ee"),
-    "p-附子": lambda: slices("5a3a22", "2e1c12"), "p-半夏": lambda: slices("eadfc0", "b99c68", 0.1), "p-曼陀罗花": lambda: slices("d9cda0", "8a7a5a", 0.09),
-    "p-牵牛子": lambda: slices("4a3a3a", "1f1818", 0.075), "p-钩吻": lambda: slices("b08a3a", "5a4420", 0.11),
-}
 HERBS = {
     **{name: (lambda green, tip: lambda: tea_bush(green, tip))(green, tip) for name, green, tip in TEAS},
-    **{f"t-{name}": (lambda green, tip: lambda: tea_leaves(green, tip))(green, tip) for name, green, tip in TEAS},
-    **{f"c-{name}": (lambda k: lambda: bowl(k))(brew) for name, brew in zip([t[0] for t in TEAS], ("b8a04a", "9aa83e", "c4b86a", "a8743a"))},
     "雪莲": lambda: (rock((0.05, 0.12, 0.0), 0.2, "dfe8ee"), rosette(8, 0.36, 0.1, "6f9a62", 0.6, 0.6, 1.1), stem([(0, 0, 0), (0, 0, 0.3)], 0.035, "8aa86a"),
                     bloom((0, 0, 0.28), 9, 0.34, 0.2, "f7f8ea", "7a4a8a", 0.55, -0.5, 3, 1.1, 0.0), [ball((math.cos(i * 2.4) * 0.03 * i ** 0.5, math.sin(i * 2.4) * 0.03 * i ** 0.5, 0.4), 0.03, "7a3f8a") for i in range(12)]),
     "冬虫夏草": lambda: (rock((0, 0.12, -0.02), 0.2, "dfe8ee"), grass(14, 0.24, 0.026, "7a8f4a", 0.9), [caterpillar(x, y, yaw) for x, y, yaw in ((-0.2, 0.0, 0.3), (0.06, -0.1, -0.2), (0.22, 0.05, 0.5))]),
@@ -469,9 +421,6 @@ def stage():
     return camera, sun
 
 
-HERBS |= BREWS
-
-
 def main():
     out, *names = sys.argv[sys.argv.index("--") + 1:]
     camera, sun = stage()
@@ -485,4 +434,4 @@ def main():
         bpy.ops.render.render(write_still=True)
 
 
-main()
+if __name__ == "__main__": main()

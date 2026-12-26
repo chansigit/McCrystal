@@ -26,6 +26,7 @@ import { goesWithOpenGround, isBank, isRoughGround, loadGround } from "./ground.
 import { warm } from "./warm.js";
 import { Air, GroundWeather, paintPatches, Sky, SnowOnThings, wetTint } from "./weather.js";
 import { waterCells, headingOf } from "./sailing.js";
+import { nearBridge, readBridges, under } from "./helm.js";
 import { Boats } from "./boats.js";
 import { CAR, SEATS } from "./railway.js";
 import { DRESSED, STANDS, dress, herbOf, herbSprite, herbTexture, herbal, pondEdge, underSnow } from "./herbs.js";
@@ -34,7 +35,7 @@ import { effectiveSetting, needsDarkness, darknessColour, lightsFor, LIGHT_STOPS
   LIGHT_SETTING } from "./lighting.js";
 import { createMissile, createMonsterMissile } from "./missile.js";
 import { resolveFrames, hasDeclaredAction, animationStep, actionLength, advanceAction,
-  liveAction, manualDrawOffset, MOVING_ACTIONS, MOUNT_ACTIONS, REMOVED_ON_HIDE, STONED_ON_HIDE } from "./entity-action.js";
+  liveAction, manualDrawOffset, MOVING_ACTIONS, MOUNT_ACTIONS, REMOVED_ON_HIDE, SHINSU, SHINSU_ROUSED, STONED_ON_HIDE } from "./entity-action.js";
 
 // DXManager.CreateLights paints one radial gradient and reuses it at every size, so this
 // builds it once at a generous resolution and lets the sprite scale it.
@@ -54,6 +55,8 @@ function lightTexture() {
   return LIGHT_TEXTURE;
 }
 
+// How deep a boat under a bridge is drawn: below all that stands about.
+const UNDER = -2000;
 export const directions = [
   [0, -1],
   [1, -1],
@@ -425,6 +428,8 @@ export class World {
     }
     // Drawing with a shader that is still being built would stop everything until it is.
     const rail = await railwayOn(name);
+    const bridges = (await (this.allBridges ??= fetch("/assets/searoutes").then(async (r) => (r.ok ? readBridges(await r.text()) : new Map()))
+      .catch(() => { this.allBridges = null; return new Map(); }))).get(name);
     await Promise.all([this.loadView(data), Promise.race([this.warmed, new Promise((done) => setTimeout(done, 6000))])]);
     if (this.mapToken !== token) return false;
     this.destroyNodes();
@@ -438,6 +443,7 @@ export class World {
     this.water = waterCells(data);
     this.boats.boats.clear();
     this.setRailway(rail);
+    this.bridges = bridges;
     this.wild = this.pondEdge = null;
     if (DRESSED.has(name)) {
       this.pondEdge = pondEdge(data, this.water);
@@ -492,6 +498,23 @@ export class World {
     const [along, across] = SEATS[others % SEATS.length];
     return { X: x + dx * along - dy * across - 0.5, Y: y + dy * along + dx * across - 0.5, moving: false, car: { x, y, high } };
   }
+  isWaterAt(X, Y) { return !!this.water && X >= 0 && Y >= 0 && X < this.map.width && Y < this.map.height && this.water[Y * this.map.width + X] === 1; }
+  crossesLand(from, to) {
+    const cells = Math.max(Math.abs(to.X - from.X), Math.abs(to.Y - from.Y));
+    for (let i = 1; i < cells; i++)
+      if (!this.isWaterAt(from.X + Math.sign(to.X - from.X) * i, from.Y + Math.sign(to.Y - from.Y) * i)) return true;
+    return false;
+  }
+  /// <summary>How far a boat gets one way in a stride: up to three cells of water, or however many it takes under a bridge.</summary>
+  boatReach(direction) {
+    const open = this.straightPath(direction, 3).length;
+    return open === 3 ? 3 : under(this.bridges, this.user.Location, direction, 3, (x, y) => this.isWaterAt(x, y)) || Math.min(open, 1);
+  }
+  /// <summary>The way in cells from where the player's boat is seen to the pointer, and whether that is a shore to land on.</summary>
+  wayTo(pointer) {
+    const { X, Y } = this.pointerCell(pointer), place = this.placeOf(this.user, performance.now());
+    return { dx: X - place.X, dy: Y - place.Y, shore: this.landGrid.isInside(X, Y) && !this.isWaterAt(X, Y) };
+  }
   /// <summary>Whether someone is on water, and so in a boat.</summary>
   afloat(entity = this.user) {
     const at = entity?.Location;
@@ -510,6 +533,11 @@ export class World {
     const position = motionPosition(entity, now);
     if ((entity !== this.user && entity.kind !== "player") || !this.afloat(entity)) return position;
     const boat = this.boats.sail(entity.ObjectID, position, entity.Direction || 0, now);
+    // Under a bridge from the stroke that takes it there until it is seen on the other side.
+    if (entity.under) {
+      const { X, Y, dx, dy } = entity.under, past = ((boat.x - X) * dx + (boat.y - Y) * dy) / (dx * dx + dy * dy);
+      if (past > 1.5 || (past > -0.3 && Math.hypot(boat.vx, boat.vy) < 0.3) || !nearBridge(this.bridges, X, Y, 4)) entity.under = null;
+    }
     return { X: boat.x, Y: boat.y, moving: position.moving, boat };
   }
   // A boat goes where walkers cannot, and the other way round.
@@ -876,15 +904,22 @@ export class World {
   }
   preloadEntity(entity) {
     if (!["monster", "npc"].includes(entity.kind)) return;
+    if (entity.kind === "monster" && entity.Image === SHINSU) {
+      this.preloadFrames("Monster/079", ["Standing", "Show"], 8);
+      this.preloadFrames("Monster/080", ["Standing", "Walking", "Attack1"], 8);
+      return;
+    }
     const library = entity.kind === "npc"
       ? `NPC/${String(entity.Image).padStart(2, "0")}`
       : `Monster/${String(entity.Image).padStart(3, "0")}`;
+    if (entity.kind === "npc") this.preloadFrames(library, ["Standing", "Harvest"], 3);
+    else this.preloadFrames(library, ["Standing"], 8);
+  }
+  preloadFrames(library, actions, directions) {
     this.manifest(library);
     this.manifestLoads.get(library)?.then(() => {
       const manifest = this.manifests.get(library);
       if (!manifest) return;
-      const actions = entity.kind === "npc" ? ["Standing", "Harvest"] : ["Standing"];
-      const directions = entity.kind === "npc" ? 3 : 8;
       for (const action of actions) {
         const frame = manifest.animations[action];
         if (!frame) continue;
@@ -1190,7 +1225,24 @@ export class World {
       else if (STONED_ON_HIDE.has(entity.Image)) entity.stoned = true;
     } else if (entity.visibilityAction === "Show" && STONED_ON_HIDE.has(entity.Image))
       entity.stoned = false;
+    else if (entity.visibilityAction === "Show" && entity.Image === SHINSU) entity.Image = SHINSU_ROUSED;
     entity.visibilityAction = null;
+  }
+  startVisibility(entity, action) {
+    if (action === "Hide" && entity.Image === SHINSU_ROUSED) entity.Image = SHINSU;
+    entity.Hidden = false;
+    entity.visibilityAction = action;
+    entity.visibilityStartedAt = null;
+  }
+  // A blow can arrive before the last frames of the change are drawn; it belongs to the new body.
+  finishRousing(entity) {
+    if (entity.visibilityAction === "Show" && entity.Image === SHINSU) this.finishVisibility(entity);
+  }
+  // The roused beast's fire starts with the fourth frame of its attack and outlasts it, so it
+  // is an effect of its own and not a layer on the body (MonsterObject.cs:1611).
+  breatheFire(entity) {
+    if (entity.kind !== "monster" || entity.Image !== SHINSU_ROUSED) return;
+    this.addSpellEffect(["Monster/080", 224 + (entity.Direction || 0) * 6, 6, 600], entity.ObjectID, entity.Location, { delay: 300 });
   }
   dyingFrame(entity, library, offset, now) {
     const f = this.animationDefinition(library, "Die");
@@ -1210,6 +1262,11 @@ export class World {
     // action, not only the frame, is what keeps a Scarecrow's fire from burning forever.
     if (elapsed >= actionLength(f)) {
       entity.frameStep = 0;
+      // The divine beast leaves no body (MonsterObject.cs:614).
+      if (entity.kind === "monster" && (entity.Image === SHINSU || entity.Image === SHINSU_ROUSED)) {
+        this.entities.delete(entity.ObjectID);
+        return -1;
+      }
       entity.dyingAction = "Dead";
       return this.frameAt(library, "Dead", entity.Direction || 0, 0, offset);
     }
@@ -1270,6 +1327,7 @@ export class World {
       ry = Math.ceil(this.app.screen.height / scale / 64) + 8;
     // Around the camera: whoever rides or leaps is cells away from where the server has them.
     const cx = Math.round(ux), cy = Math.round(uy);
+    const bridged = !!this.bridges && [...this.entities.values(), u].some((entity) => entity.under);
     for (
       let y = Math.max(0, cy - ry);
       y < Math.min(this.map.height, cy + ry);
@@ -1325,6 +1383,9 @@ export class World {
             !ground,
             layer === 2 && this.dressed ? this.floorFoot(this.map, x, y) : null,
           );
+          // The deck of a bridge lies on the ground. While a boat is under it, it lies over the boat as well.
+          if (bridged && ground && nearBridge(this.bridges, x, y, 3))
+            this.sprite(`deck:${layer}:${x},${y}`, lib, index, px, py, UNDER + 500 + layer, this.objects);
         }
       }
     const snowy = this.sky.cover > 0.005;
@@ -1399,6 +1460,7 @@ export class World {
       const up = e.leap && !afloat ? lift(e, now) : 0;
       const x = px + manual.x, y = py + manual.y + (afloat ? Boats.lift(boat) : 0) - (car ? FLOOR : 0) - up;
       let depth = entityDepth(py, e) + (up > 24 ? 100000 : 0); // over the roofs
+      if (afloat && e.under) depth = UNDER + position.Y * 0.01;
       if (car) depth = carDepth(car) + (position.Y - car.y) * 0.1;
       if (e.kind === "item") depth = itemDepth(depth, { x: x + 24, y: y + 16 }, corpses);
       const direction = afloat ? headingOf(boat.bearing, 8) : e.Direction || 0;
@@ -1423,6 +1485,7 @@ export class World {
         index = this.frameAt(library, action, direction, 0);
       } else if (e.Dead && e.diedAt != null) {
         index = this.dyingFrame(e, library, offset, now);
+        if (index < 0) continue;
         action = e.dyingAction;
       } else if (e.Dead) {
         action = "Dead";

@@ -15,7 +15,7 @@ namespace Client.MirGraphics
         public static SpriteBatch Sprite;
 
         public static RenderTarget2D CurrentSurface;
-        public static RenderTarget2D MainSurface; // null means back buffer
+        public static RenderTarget2D MainSurface = null; // null means back buffer
 
         public static bool DeviceLost;
         public static float Opacity = 1F;
@@ -32,9 +32,9 @@ namespace Client.MirGraphics
         // 1x1 white pixel texture for line drawing
         public static Texture2D WhitePixel;
 
-        public static Effect GrayScaleEffect;
-        public static Effect NormalEffect;
-        public static Effect MagicEffect;
+        public static Effect GrayScaleEffect = null;
+        public static Effect NormalEffect = null;
+        public static Effect MagicEffect = null;
 
         // Multiply blend: result = src * dst (used for lighting overlay)
         public static readonly BlendState MultiplyBlend = new BlendState

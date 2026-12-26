@@ -420,11 +420,15 @@ namespace Server.MirObjects
                             break;
                     }
 
-                    Envir.MonsterCount--;
-                    pet.CurrentMap.MonsterCount--;
+                    // One that was called where it could not stand never came into the world.
+                    if (pet.Node != null)
+                    {
+                        Envir.MonsterCount--;
+                        pet.CurrentMap.MonsterCount--;
 
-                    pet.CurrentMap.RemoveObject(pet);
-                    pet.Despawn();
+                        pet.CurrentMap.RemoveObject(pet);
+                        pet.Despawn();
+                    }
 
                     Pets.RemoveAt(i);
                 }
@@ -555,6 +559,7 @@ namespace Server.MirObjects
 
             base.Process();
             cook?.Process();
+            if (Info.Pets.Count > 0) RestorePets(); // left behind for want of land
             herbalist?.Process();
             apothecary?.Process();
 
@@ -1315,67 +1320,7 @@ namespace Server.MirObjects
             if (Info.CrossHalfMoon) Enqueue(new S.SpellToggle { ObjectID = ObjectID, Spell = Spell.CrossHalfMoon, CanUse = true });
             if (Info.DoubleSlash) Enqueue(new S.SpellToggle { ObjectID = ObjectID, Spell = Spell.DoubleSlash, CanUse = true });
 
-            // --- Re-spawn saved pets ---
-            for (int i = 0; i < Info.Pets.Count; i++)
-            {
-                MonsterObject monster;
-
-                PetInfo info = Info.Pets[i];
-
-                var monsterInfo = Envir.GetMonsterInfo(info.MonsterIndex);
-                if (monsterInfo == null) continue;
-
-                monster = MonsterObject.GetMonster(monsterInfo);
-                if (monster == null) continue;
-
-                monster.PetLevel = info.Level;
-                monster.MaxPetLevel = info.MaxPetLevel;
-                monster.PetExperience = info.Experience;
-                monster.Master = this;
-
-                switch (Settings.PetSave)
-                {
-                    case true when Settings.PetSave is true:
-                        if (monster.Info.Name == Settings.CloneName)
-                        {
-                            monster.ActionTime = Envir.Time + 1000;
-                            monster.RefreshNameColour(false);
-                        }
-                        break;
-
-                    case false when Settings.PetSave is false:
-                        switch (Class)
-                        {
-                            case (MirClass.Wizard):
-                                if (monster.Info.Name == Settings.CloneName)
-                                {
-                                    monster.ActionTime = Envir.Time + 1000;
-                                    monster.RefreshNameColour(false);
-                                }
-                                // A summoned pet was never charmed, so it has no time to run out.
-                                else if (monster.Info.Name != Settings.SkeletonName && monster.Info.Name != Settings.ShinsuName && monster.Info.Name != Settings.AngelName)
-                                {
-                                    monster.TameTime = Envir.Time + info.TameTime;
-                                }
-                                break;
-                        }
-                        break;
-                }
-
-                // [grimchamp] leave refresh here incase future code sets levels or stats in above switch
-                monster.RefreshAll();
-
-                Pets.Add(monster);
-
-                if (!monster.Spawn(CurrentMap, Back))
-                {
-                    monster.Spawn(CurrentMap, CurrentLocation);
-                }
-
-                monster.SetHP(info.HP);
-            }
-
-            Info.Pets.Clear();
+            RestorePets();
 
             // Restore buffs
             for (int i = 0; i < Buffs.Count; i++)
@@ -2977,7 +2922,7 @@ namespace Server.MirObjects
                         break;
 
                     case "MOVE":
-                        if (!IsGM && !SpecialMode.HasFlag(SpecialItemMode.Teleport) && !Settings.TestServer) return;
+                        if (!IsGM && !SpecialMode.HasFlag(SpecialItemMode.Teleport) && !Settings.TestServer) { NeedsGM(); return; }
                         if (!IsGM && CurrentMap.Info.NoPosition)
                         {
                             ReceiveChat((GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.CannotPositionMoveOnMap)), ChatType.System);
@@ -3000,11 +2945,12 @@ namespace Server.MirObjects
                         }
                         if (!IsGM)
                             LastTeleportTime = Envir.Time + 10000;
-                        Teleport(CurrentMap, new Point(x, y));
+                        if (!MoveTo(CurrentMap, new Point(x, y))) ReceiveChat($"{x}, {y} 去不了：那里没有路，也不是能行船的水面。", ChatType.System);
                         break;
 
                     case "MAPMOVE":
-                        if ((!IsGM && !Settings.TestServer) || parts.Length < 2) return;
+                        if (!IsGM && !Settings.TestServer) { NeedsGM(); return; }
+                        if (parts.Length < 2) return;
                         var instanceID = 1; x = 0; y = 0;
 
                         if (parts.Length == 3 || parts.Length == 5)
@@ -3036,11 +2982,11 @@ namespace Server.MirObjects
                                     (GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.FailedMovementToMap2), map.Info.FileName, instanceID)), ChatType.System);
                                 break;
                             case 4:
-                                ReceiveChat(Teleport(map, new Point(x, y)) ? (GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.MovedToMap3), map.Info.FileName, x, y)) :
+                                ReceiveChat(MoveTo(map, new Point(x, y)) ? (GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.MovedToMap3), map.Info.FileName, x, y)) :
                                     (GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.FailedMovementToMap3), map.Info.FileName, x, y)), ChatType.System);
                                 break;
                             case 5:
-                                ReceiveChat(Teleport(map, new Point(x, y)) ? (GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.MovedToMap4), map.Info.FileName, instanceID, x, y)) :
+                                ReceiveChat(MoveTo(map, new Point(x, y)) ? (GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.MovedToMap4), map.Info.FileName, instanceID, x, y)) :
                                     (GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.FailedMovementToMap4), map.Info.FileName, instanceID, x, y)), ChatType.System);
                                 break;
                         }
@@ -3054,7 +3000,7 @@ namespace Server.MirObjects
 
                         if (player == null) return;
 
-                        Teleport(player.CurrentMap, player.CurrentLocation);
+                        MoveTo(player.CurrentMap, player.CurrentLocation);
                         break;
 
                     case "MOB":
@@ -4607,6 +4553,80 @@ namespace Server.MirObjects
             if (Envir.SeaRoutes.Crossing(CurrentMap, CurrentLocation) is not { } there) return;
             if (Embark(there.Map, there.Location)) ReceiveChat($"驶入{there.Map.Info.Title}海域", ChatType.System);
         }
+        /// <summary>Brings the saved pets into the world. At sea there is nowhere for them, so they stay saved until their master is ashore.</summary>
+        private void RestorePets()
+        {
+            if (!CurrentMap.ValidPoint(Back) && !CurrentMap.ValidPoint(CurrentLocation)) return;
+
+            for (int i = 0; i < Info.Pets.Count; i++)
+            {
+                MonsterObject monster;
+
+                PetInfo info = Info.Pets[i];
+
+                var monsterInfo = Envir.GetMonsterInfo(info.MonsterIndex);
+                if (monsterInfo == null) continue;
+
+                monster = MonsterObject.GetMonster(monsterInfo);
+                if (monster == null) continue;
+
+                monster.PetLevel = info.Level;
+                monster.MaxPetLevel = info.MaxPetLevel;
+                monster.PetExperience = info.Experience;
+                monster.Master = this;
+
+                switch (Settings.PetSave)
+                {
+                    case true when Settings.PetSave is true:
+                        if (monster.Info.Name == Settings.CloneName)
+                        {
+                            monster.ActionTime = Envir.Time + 1000;
+                            monster.RefreshNameColour(false);
+                        }
+                        break;
+
+                    case false when Settings.PetSave is false:
+                        switch (Class)
+                        {
+                            case (MirClass.Wizard):
+                                if (monster.Info.Name == Settings.CloneName)
+                                {
+                                    monster.ActionTime = Envir.Time + 1000;
+                                    monster.RefreshNameColour(false);
+                                }
+                                // A summoned pet was never charmed, so it has no time to run out.
+                                else if (monster.Info.Name != Settings.SkeletonName && monster.Info.Name != Settings.ShinsuName && monster.Info.Name != Settings.AngelName)
+                                {
+                                    monster.TameTime = Envir.Time + info.TameTime;
+                                }
+                                break;
+                        }
+                        break;
+                }
+
+                // [grimchamp] leave refresh here incase future code sets levels or stats in above switch
+                monster.RefreshAll();
+
+                Pets.Add(monster);
+
+                if (!monster.Spawn(CurrentMap, Back))
+                {
+                    monster.Spawn(CurrentMap, CurrentLocation);
+                }
+
+                monster.SetHP(info.HP);
+            }
+
+            Info.Pets.Clear();
+        }
+        protected override bool PassUnder(MirDirection dir, int ahead)
+        {
+            if (Envir.SeaRoutes.Under(CurrentMap, CurrentLocation, dir, ahead) is not { } way) return false;
+            Carry(way, dir);
+            ActionTime = Envir.Time + GetDelayTime(MoveDelay) * way.Count / ahead; // no faster than on open water
+            Sailed();
+            return true;
+        }
         /// <summary>The car of the railway this player is in, or null.</summary>
         public RailCart Cart;
         /// <summary>Gets into the car at this stop, or waits for it.</summary>
@@ -4638,6 +4658,10 @@ namespace Server.MirObjects
             InSafeZone = szi != null;
             GetPlayerLocation();
         }
+        private void NeedsGM() => ReceiveChat("这个命令要 GM 才能用。每次进游戏都要先 @LOGIN。", ChatType.System);
+        /// <summary>Where a command takes this player. A GM, or anyone in a boat already, may come out on water.</summary>
+        private bool MoveTo(Map map, Point location) =>
+            (IsGM || Afloat) && !RidingMount && map.IsWater(location) ? Embark(map, location) : Teleport(map, location);
         /// <summary>A boatman's fare: the money goes only when the boat does.</summary>
         public void Sail(Map map, Point location, uint fare)
         {
@@ -4649,7 +4673,7 @@ namespace Server.MirObjects
                 Account.Gold -= fare;
                 Enqueue(new S.LoseGold { Gold = fare });
             }
-            ReceiveChat("上船了。左键慢行，右键全速；朝岸边左键就能上岸。", ChatType.System);
+            ReceiveChat("上船了。点哪里，船就朝哪个方向一直开；空格抛锚；点岸上就靠岸。", ChatType.System);
         }
         public override bool CheckMovement(Point location)
         {

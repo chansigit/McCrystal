@@ -25,7 +25,7 @@ namespace Server.MirObjects
         /// <summary>What is on the fire, the poorest wood first, which is what burns first.</summary>
         private readonly List<(ItemInfo Wood, long Fuel)> piles = new();
         /// <summary>The character who lit it, by index: the wood left is theirs.</summary>
-        public readonly int Owner;
+        public readonly int LitBy;
 
         public long Fuel => piles.Sum(pile => pile.Fuel);
         /// <summary>The whole sticks still unburnt.</summary>
@@ -48,7 +48,7 @@ namespace Server.MirObjects
 
         public Campfire(Map map, Point location, int owner)
         {
-            Owner = owner;
+            LitBy = owner;
             Spell = Spell.FireWall;
             CurrentMap = map;
             CurrentLocation = location;

@@ -19,17 +19,20 @@ export function waterCells({ width, height, cells }) {
 /// slowly, where a walker stops and turns at once. Everything is in cells and radians, north being 0.</summary>
 export function glide(boat, target, direction, now) {
   const bearing = direction * Math.PI / 4;
-  if (!boat || Math.hypot(target.X - boat.x, target.Y - boat.y) > 6 || now - boat.time > 1000)
+  if (!boat || Math.hypot(target.X - boat.x, target.Y - boat.y) > 16 || now - boat.time > 1000)
     return { x: target.X, y: target.Y, vx: 0, vy: 0, bearing, turn: 0, time: now };
-  // Two springs, each just stiff enough not to swing past.
+  // Two springs, each just stiff enough not to swing past. The first is soft: a boat runs on for a cell
+  // or two, and the eight ways the server knows melt into one course.
   for (let left = Math.min(0.2, (now - boat.time) / 1000); left > 1e-6;) {
     const step = Math.min(left, 0.01);
     left -= step;
-    boat.vx += ((target.X - boat.x) * 64 - boat.vx * 16) * step;
-    boat.vy += ((target.Y - boat.y) * 64 - boat.vy * 16) * step;
+    boat.vx += ((target.X - boat.x) * 16 - boat.vx * 8) * step;
+    boat.vy += ((target.Y - boat.y) * 16 - boat.vy * 8) * step;
     boat.x += boat.vx * step; boat.y += boat.vy * step;
-    const off = Math.atan2(Math.sin(bearing - boat.bearing), Math.cos(bearing - boat.bearing));
-    boat.turn += (off * 30 - boat.turn * 11) * step;
+    // Under way the bow points where the boat goes.
+    const to = Math.hypot(boat.vx, boat.vy) > 0.9 ? Math.atan2(boat.vx, -boat.vy) : bearing;
+    const off = Math.atan2(Math.sin(to - boat.bearing), Math.cos(to - boat.bearing));
+    boat.turn += (off * 16 - boat.turn * 8) * step;
     boat.bearing += boat.turn * step;
   }
   boat.time = now;

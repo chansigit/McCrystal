@@ -146,7 +146,7 @@ public static class Extras
         {
             foreach (string line in File.ReadLines(Path.Combine(envir, "Herbs.txt")))
             {
-                string[] p = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                string[] p = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
                 if (p.Length != 7 || p[0].StartsWith(';') || p[3].Contains(',') || p[3] == "峰" != heights || items.Any(i => i.Name == p[0])) continue;
                 var herb = book[p[0]];
                 int rare = int.Parse(p[5]);
@@ -216,6 +216,10 @@ public static class Extras
         }
         // The way out to sea, on the beach that Tools/MapArt/valley.py lays in the south-west.
         NpcStage.AddBoatman(scripts, npcs, "2", maps.Single(m => m.FileName == "2").Index, 37, 386, 28, 390);
+        // Two routes touch 沃玛森林, so one must be able to put out again there. He stands by the shops of the village.
+        NpcStage.AddBoatman(scripts, npcs, "1", maps.Single(m => m.FileName == "1").Index, 316, 84, 408, 75);
+        // And one on the river of 比奇省, west of the wooden bridge.
+        NpcStage.AddBoatman(scripts, npcs, "0", maps.Single(m => m.FileName == "0").Index, 340, 500, 351, 498);
     }
 
     /// <summary>The butchers sell wood, an axe and plain spices and tell how to roast; the grocers sell wood and axes.</summary>

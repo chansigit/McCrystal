@@ -66,7 +66,7 @@ times as fast and snow twice; in heavy rain no fire can be lit. On the wire a ca
 
 `白鹿` is a `Deer` with Effect 1: it always runs. Three live on map 0 and come back in two to four hours. The
 items, the deer and the shop lines come from `Tools/Mir176Import/Extras.cs`, last, so that no imported index
-moves; `Tools/FoodArt/food.py` made the pictures. Meat no longer stacks: a stack kept one piece's quality.
+moves; `Tools/IconArt` draws the pictures of these and of all our other items. Meat no longer stacks: a stack kept one piece's quality.
 
 **Weather is ours too.** `Weather` in Setup.ini; `Envir/Weather.txt` names the maps under each sky
 and the odds, and a map not in it is indoors. `Climate` moves it on, `S.MapWeather` tells players;
@@ -76,10 +76,16 @@ scenery by itself, since those stand among the players. It changes nothing but h
 
 **航海 (sailing) is ours, not 1.76's.** `Sailing` in Setup.ini turns it on. The maps mark water
 only by its ground tile, so `Map.IsWaterTile` and `src/sailing.js` both know the ten tiles;
-standing on water is what being in a boat means, and nothing else records it. Four 船夫, added
-by `NpcStage.cs`, put a player on the water with the script command `SAIL map x y fare`, and
+standing on water is what being in a boat means, and nothing else records it. Six 船夫, added
+by `NpcStage.cs` and `Extras.cs`, put a player on the water with the script command `SAIL map x y fare`, and
 `Envir/SeaRoutes.txt` joins the sides of maps; 毒蛇山谷 has a sea in its south-west (`valley.py`), joined to
-沃玛森林 east of it, and 沃玛森林 is joined to 盟重. The boat is a Blender
+沃玛森林 east of it, and 沃玛森林 is joined to 盟重 and, from its south side, to the river of 比奇省. That river is cut
+in five by bridges, whose cells people walk on; the `桥` lines of the same file say where boats go under
+(`SeaRoutes.Under`, `helm.js` `under`: in one move, and only where the water does not simply go round). The south end
+of the river and the sea in the south-west of map 0 lead nowhere yet. Steering is after 《海之乐章》 (`src/helm.js`): a
+click sets a course that the boat keeps to, Space anchors, a click on land goes ashore. The wind is reckoned from the
+clock, so all see the same; only the web client slows a boat for it, the server just forbids going faster than on a
+dead run. A pet has nowhere to stand at sea: who logs in afloat gets theirs back ashore (`RestorePets`). The boat is a Blender
 model (`Tools/BoatArt/boat.py`, then `pack.py`), 32 headings on a sheet, drawn by `src/boats.js`: it
 runs on and comes round slowly on screen only (`glide`), the server's steps are as ever. Wakes and
 reflections are painted into two pictures that the water filter reads. Still empty: sea monsters,

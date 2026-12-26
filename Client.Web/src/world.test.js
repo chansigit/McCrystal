@@ -29,6 +29,12 @@ const LIBRARIES = {
     Dead: { start: 201, count: 1, skip: 9, interval: 1000 },
     Revive: { start: 192, count: 10, skip: 0, interval: 100, reverse: true },
   },
+  "Monster/079": {
+    Standing: { start: 80, count: 4, skip: 0, interval: 500 },
+    Die: { start: 176, count: 10, skip: 0, interval: 100 },
+    Show: { start: 256, count: 10, skip: 0, interval: 100 },
+    Hide: { start: 265, count: 10, skip: 0, interval: 100, reverse: true },
+  },
   "Monster/001": {
     Standing: { start: 0, count: 4, skip: 0, interval: 500 },
     Attack1: { start: 32, count: 6, skip: 0, interval: 100 },
@@ -178,4 +184,39 @@ test("a death overlay stops when the death animation does", () => {
   assert.equal(scarecrow.frameStep, 0);
   w.dyingFrame(scarecrow, "Monster/065", 0, 60000);
   assert.equal(scarecrow.dyingAction, "Dead"); // and stays there
+});
+
+test("the divine beast changes body at the end of Show, and back at the start of Hide", () => {
+  const w = world(), beast = { kind: "monster", Image: 79, ObjectID: 5, Direction: 2, Location: { X: 1, Y: 1 } };
+  w.entities.set(5, beast);
+  w.startVisibility(beast, "Show");
+  assert.equal(w.visibilityFrame(beast, "Monster/079", 1000), 276);
+  assert.equal(w.visibilityFrame(beast, "Monster/079", 1900), 285);
+  assert.equal(beast.Image, 79);
+  w.visibilityFrame(beast, "Monster/079", 2000);
+  assert.equal(beast.Image, 80);
+  assert.equal(beast.visibilityAction, null);
+  w.startVisibility(beast, "Hide");
+  assert.equal(beast.Image, 79);
+  assert.equal(w.visibilityFrame(beast, "Monster/079", 3000), 285);
+  w.visibilityFrame(beast, "Monster/079", 4000);
+  assert.equal(beast.Image, 79);
+});
+
+test("the divine beast strikes in its roused body, breathes fire and leaves no corpse", () => {
+  const w = world(), beast = { kind: "monster", Image: 79, ObjectID: 5, Direction: 2, Location: { X: 1, Y: 1 } };
+  w.entities.set(5, beast);
+  w.spellEffects = []; w.effectID = 0;
+  w.breatheFire(beast);
+  assert.equal(w.spellEffects.length, 0);
+  w.startVisibility(beast, "Show");
+  w.finishRousing(beast);
+  assert.equal(beast.Image, 80);
+  w.breatheFire(beast);
+  assert.deepEqual(w.spellEffects[0].effect, ["Monster/080", 236, 6, 600]);
+  assert.equal(w.spellEffects[0].delay, 300);
+  beast.Image = 79; beast.Dead = true;
+  assert.equal(w.dyingFrame(beast, "Monster/079", 0, 5000), 196);
+  assert.equal(w.dyingFrame(beast, "Monster/079", 0, 6100), -1);
+  assert.equal(w.entities.has(5), false);
 });

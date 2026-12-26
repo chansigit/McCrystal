@@ -49,10 +49,9 @@ namespace Client.MirObjects
 
         public FrameSet Frames = new FrameSet();
         public Frame Frame;
-        public int FrameIndex, FrameInterval, EffectFrameIndex;
+        public int FrameIndex, FrameInterval;
 
         public uint TargetID;
-        public Point TargetPoint;
 
         public bool Stoned;
         public byte Stage;
@@ -62,8 +61,6 @@ namespace Client.MirObjects
         public bool BindingShotCenter;
 
         public Color OldNameColor;
-
-        public SpellEffect CurrentEffect;
 
         public uint MasterObjectId;
 
@@ -355,7 +352,7 @@ namespace Client.MirObjects
             else
             {
                 DrawFrame = Frame.Start + (Frame.OffSet * (byte)Direction) + FrameIndex;
-                DrawWingFrame = Frame.EffectStart + (Frame.EffectOffSet * (byte)Direction) + EffectFrameIndex;
+                DrawWingFrame = Frame.EffectStart + (Frame.EffectOffSet * (byte)Direction);
             }
 
 
@@ -3798,7 +3795,7 @@ namespace Client.MirObjects
 
             MapObject ob = MapControl.GetObject(targetID);
 
-            var targetPoint = TargetPoint;
+            Point targetPoint = default;
 
             if (ob != null) targetPoint = ob.CurrentLocation;
 

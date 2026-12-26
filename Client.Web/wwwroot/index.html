@@ -158,6 +158,11 @@
     <aside id="minimap" hidden aria-label="小地图">
       <header><span id="radar-title"></span><button id="radar-toggle" class="icon" title="收起或展开局部地图" aria-label="收起或展开局部地图" aria-expanded="true"><i data-lucide="chevron-up"></i></button></header>
       <canvas id="minimap-canvas" width="192" height="174" aria-label="局部地图"></canvas>
+      <div id="sailing" hidden role="group" aria-label="航行">
+        <svg viewBox="-20 -20 40 40" aria-hidden="true"><circle r="18" /><text y="-11">北</text>
+          <path id="wind-arrow" d="M0-15 4-7H1.4V13H-1.4V-7H-4Z" /><path id="boat-arrow" d="M0-10C4-4 4 4 2.6 8H-2.6C-4 4-4-4 0-10Z" /></svg>
+        <span><b id="wind-name"></b><i id="boat-speed"></i></span><button id="anchor" type="button" title="空格也可以；点一下船也可以">抛锚</button>
+      </div>
       <footer><button id="open-map" class="icon" title="全局地图" aria-label="全局地图"><i data-lucide="map"></i></button><button id="radar-opacity" class="icon" title="半透明小地图" aria-label="半透明小地图" aria-pressed="false"><i data-lucide="blend"></i></button></footer>
     </aside>
     <section id="map-panel" hidden aria-label="地图">

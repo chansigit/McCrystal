@@ -42,7 +42,7 @@ public abstract class Packet
         }
         catch (Exception e)
         {
-            throw new InvalidDataException();
+            throw new InvalidDataException("Cannot read a packet.", e);
         }
 
         extra = new byte[rawBytes.Length - length];
